@@ -146,13 +146,21 @@ export interface Friendship {
 /** Phạm vi hiển thị của bài viết. */
 export type Visibility = 'Public' | 'Friends' | 'OnlyMe'
 
-/** Ảnh đính kèm. */
+/** Loại tài nguyên media (khớp MediaResourceType ở backend). */
+export type MediaResourceType = 'Image' | 'Video' | 'File'
+
+/** Ảnh hoặc video đính kèm của bài viết. */
 export interface MediaItem {
   id: string
   url: string
   thumbnailUrl: string | null
   width: number | null
   height: number | null
+  resourceType?: MediaResourceType
+  mimeType?: string | null
+  originalFilename?: string | null
+  sizeBytes?: number
+  durationSeconds?: number | null
 }
 
 /** Bài viết. */
@@ -208,13 +216,19 @@ export interface MediaSignature {
   folder: string
 }
 
-/** Kết quả tải tệp lên backend (khi dev dùng đĩa cục bộ). */
+/** Kết quả tải tệp lên backend (khi dev dùng đĩa cục bộ) hoặc Cloudinary. */
 export interface LocalUploadResult {
   provider: string
   providerPublicId: string
   url: string
   mimeType: string
   sizeBytes: number
+  thumbnailUrl?: string | null
+  originalFilename?: string | null
+  resourceType?: MediaResourceType
+  width?: number | null
+  height?: number | null
+  durationSeconds?: number | null
 }
 
 /** Tài sản media đã đăng ký. */
@@ -224,6 +238,11 @@ export interface MediaAsset {
   thumbnailUrl: string | null
   width: number | null
   height: number | null
+  resourceType?: MediaResourceType
+  mimeType?: string | null
+  originalFilename?: string | null
+  sizeBytes?: number
+  durationSeconds?: number | null
 }
 
 export interface RegisterMediaPayload {
@@ -235,4 +254,78 @@ export interface RegisterMediaPayload {
   width?: number | null
   height?: number | null
   context: 'Post' | 'Message' | 'Avatar' | 'Cover' | 'Album' | 'Locket'
+  originalFilename?: string | null
+  durationSeconds?: number | null
+}
+
+/** Một tệp trong kho tệp đã gửi cá nhân (`GET /api/media/me`). */
+export interface MyMediaItem {
+  id: string
+  url: string
+  thumbnailUrl: string | null
+  resourceType: MediaResourceType
+  mimeType: string
+  originalFilename: string | null
+  sizeBytes: number
+  width: number | null
+  height: number | null
+  durationSeconds: number | null
+  context: string
+  createdAt: string
+}
+
+/** Thống kê dung lượng sử dụng (`GET /api/media/me/usage`). */
+export interface MediaUsage {
+  totalBytes: number
+  maxBytes: number
+  imageBytes: number
+  videoBytes: number
+  fileBytes: number
+  totalCount: number
+}
+
+/** Tóm tắt một album ảnh/video. */
+export interface AlbumSummary {
+  id: string
+  ownerId: string
+  title: string
+  description: string | null
+  visibility: Visibility
+  coverMediaId: string | null
+  coverUrl: string | null
+  itemCount: number
+  isMine: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+/** Một ảnh/video nằm trong album. */
+export interface AlbumItem {
+  mediaId: string
+  url: string
+  thumbnailUrl: string | null
+  resourceType: MediaResourceType
+  mimeType: string
+  originalFilename: string | null
+  sizeBytes: number
+  width: number | null
+  height: number | null
+  durationSeconds: number | null
+  sortOrder: number
+  addedAt: string
+}
+
+/** Chi tiết một album kèm danh sách ảnh/video. */
+export interface AlbumDetail {
+  id: string
+  ownerId: string
+  title: string
+  description: string | null
+  visibility: Visibility
+  coverMediaId: string | null
+  coverUrl: string | null
+  isMine: boolean
+  createdAt: string
+  updatedAt: string
+  items: AlbumItem[]
 }

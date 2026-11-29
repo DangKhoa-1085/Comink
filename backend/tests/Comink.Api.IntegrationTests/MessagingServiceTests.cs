@@ -398,4 +398,74 @@ public class MessagingServiceTests : IntegrationTestBase
         Assert.DoesNotContain(afterLeave.Value!.Members, m => m.UserId == owner.Id);
         Assert.Contains(afterLeave.Value.Members, m => m.UserId == memberA.Id && m.Role == "Owner");
     }
+
+    [Fact]
+    public async Task GetMedia_ReturnsSentImagesExcludingRecalled_WithPaginationAndAuthCheck()
+    {
+        var (db, alice, bob) = await CreatePairAsync();
+        var outsider = NewUser("outsider", "Người lạ");
+        db.Users.Add(outsider);
+        await db.SaveChangesAsync();
+
+        var conversationId = (await Conversations(db).OpenDirectAsync(alice.Id, bob.Id)).Value!.Conversation.Id;
+
+        var img1 = new Comink.Infrastructure.Persistence.Entities.MediaAsset
+        {
+            OwnerId = alice.Id,
+            ProviderPublicId = "msg/img1",
+            Url = "https://cdn.example/img1.jpg",
+            ThumbnailUrl = "https://cdn.example/img1-thumb.jpg",
+            MimeType = "image/jpeg",
+            SizeBytes = 1024,
+            Context = Comink.Domain.Enums.MediaContext.Message,
+        };
+        var img2 = new Comink.Infrastructure.Persistence.Entities.MediaAsset
+        {
+            OwnerId = bob.Id,
+            ProviderPublicId = "msg/img2",
+            Url = "https://cdn.example/img2.jpg",
+            MimeType = "image/jpeg",
+            SizeBytes = 2048,
+            Context = Comink.Domain.Enums.MediaContext.Message,
+        };
+        var imgRecalled = new Comink.Infrastructure.Persistence.Entities.MediaAsset
+        {
+            OwnerId = alice.Id,
+            ProviderPublicId = "msg/img3",
+            Url = "https://cdn.example/img3.jpg",
+            MimeType = "image/jpeg",
+            SizeBytes = 512,
+            Context = Comink.Domain.Enums.MediaContext.Message,
+        };
+        db.MediaAssets.AddRange(img1, img2, imgRecalled);
+        await db.SaveChangesAsync();
+
+        var service = Messages(db);
+        await service.SendAsync(alice.Id, conversationId, new SendMessageRequest(Guid.CreateVersion7(), null, [img1.Id]));
+        var second = await service.SendAsync(bob.Id, conversationId, new SendMessageRequest(Guid.CreateVersion7(), "Ảnh 2", [img2.Id]));
+        var recalled = await service.SendAsync(alice.Id, conversationId, new SendMessageRequest(Guid.CreateVersion7(), null, [imgRecalled.Id]));
+        await service.RecallAsync(alice.Id, conversationId, recalled.Value!.Message.Id);
+
+        var forbidden = await service.GetMediaAsync(outsider.Id, conversationId, null, 20);
+        Assert.False(forbidden.Succeeded);
+        Assert.Equal(ErrorCodes.ConversationNotFound, forbidden.ErrorCode);
+
+        var page1 = await service.GetMediaAsync(alice.Id, conversationId, null, 1);
+        Assert.True(page1.Succeeded);
+        Assert.True(page1.Value!.HasMore);
+        var item1 = Assert.Single(page1.Value.Items);
+        Assert.Equal(img2.Id, item1.MediaId);
+        Assert.Equal(second.Value!.Message.Id, item1.MessageId);
+
+        var page2 = await service.GetMediaAsync(alice.Id, conversationId, page1.Value.NextCursor, 1);
+        Assert.True(page2.Succeeded);
+        Assert.False(page2.Value!.HasMore);
+        var item2 = Assert.Single(page2.Value.Items);
+        Assert.Equal(img1.Id, item2.MediaId);
+
+        // Lọc theo loại Video/File trả rỗng khi hội thoại chỉ có ảnh
+        var videosOnly = await service.GetMediaAsync(alice.Id, conversationId, null, 10, "Video");
+        Assert.True(videosOnly.Succeeded);
+        Assert.Empty(videosOnly.Value!.Items);
+    }
 }

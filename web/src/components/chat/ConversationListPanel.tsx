@@ -161,7 +161,13 @@ export function ConversationListPanel({
                     : conversation.lastMessage.type === 'Call'
                       ? formatCallMessage(conversation.lastMessage.preview, t)
                       : conversation.lastMessage.preview ||
-                        (conversation.lastMessage.type === 'Image' ? t('chat.image_preview') : '')
+                        (conversation.lastMessage.type === 'Image'
+                          ? t('chat.image_preview')
+                          : conversation.lastMessage.type === 'Video'
+                            ? t('chat.video_preview')
+                            : conversation.lastMessage.type === 'File'
+                              ? t('chat.file_preview')
+                              : '')
 
               return (
                 <li key={conversation.id}>

@@ -670,12 +670,12 @@ Lịch sử cuộc gọi của một người = truy vấn `call_participants` t
 
 Tổng dung lượng đã dùng của một người = `SUM(size_bytes)` theo `owner_id` (`deleted_at IS NULL`). 💡 Đủ cho quy mô vài trăm người; kết quả có thể cache ở Redis.
 
-#### `albums` **[NC]** và `album_items` **[NC]**
+#### `albums` **[NC]** và `album_items` **[NC]** *(đã tạo trong migration `Social_AddAlbums`)*
 
 | Bảng | Cột | Ghi chú |
 |---|---|---|
-| `albums` | `id` PK, `owner_id` FK→users, `title` varchar(100) NN, `description` varchar(500), `visibility` varchar(16) NN, `cover_media_id` FK→media_assets `SET NULL`, `created_at`, `updated_at` | |
-| `album_items` | `album_id` PK(1) FK→albums `CASCADE`, `media_id` PK(2) FK→media_assets `CASCADE`, `sort_order` smallint, `added_at` | Chỉ cho ảnh/video (`resource_type` ≠ `File`) |
+| `albums` | `id` PK, `owner_id` FK→users, `title` varchar(100) NN, `description` varchar(500), `visibility` varchar(16) NN (`ck_albums_visibility`), `cover_media_id` FK→media_assets `SET NULL`, `created_at`, `updated_at` | Chỉ mục `(owner_id, created_at DESC)` |
+| `album_items` | `album_id` PK(1) FK→albums `CASCADE`, `media_id` PK(2) FK→media_assets `CASCADE`, `sort_order` smallint, `added_at` | Chỉ cho ảnh/video (`resource_type` ≠ `File`); chỉ mục `(album_id, sort_order, added_at DESC)` |
 
 ### 3.6. Module Quản trị
 

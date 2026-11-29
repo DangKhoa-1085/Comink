@@ -67,18 +67,24 @@ public class PostService : IPostService
 
         if (mediaIds.Count > 0)
         {
-            var ownedCount = await _db.MediaAssets
+            var ownedAssets = await _db.MediaAssets
                 .AsNoTracking()
-                .CountAsync(
-                    m => mediaIds.Contains(m.Id)
-                         && m.OwnerId == currentUserId
-                         && m.Context == MediaContext.Post
-                         && m.DeletedAt == null,
-                    cancellationToken);
+                .Where(m => mediaIds.Contains(m.Id)
+                            && m.OwnerId == currentUserId
+                            && m.Context == MediaContext.Post
+                            && m.DeletedAt == null)
+                .Select(m => new { m.Id, m.ResourceType })
+                .ToListAsync(cancellationToken);
 
-            if (ownedCount != mediaIds.Count)
+            if (ownedAssets.Count != mediaIds.Count)
             {
                 return OperationResult<PostDto>.Failure(ErrorCodes.PostMediaNotOwned);
+            }
+
+            // Bài viết trên bảng tin chỉ nhận Ảnh và Video, không cho phép đăng tệp tài liệu.
+            if (ownedAssets.Any(m => m.ResourceType == MediaResourceType.File))
+            {
+                return OperationResult<PostDto>.Failure(ErrorCodes.MediaUnsupportedType);
             }
         }
 

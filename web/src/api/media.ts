@@ -6,19 +6,39 @@
  */
 import axios from 'axios'
 import { http } from '../lib/http'
-import type { LocalUploadResult, MediaAsset, MediaSignature, RegisterMediaPayload } from './types'
+import {
+  deriveCloudinaryVideoThumbnail,
+  detectMediaKind,
+  resolveFileMimeType,
+} from '../lib/mediaValidation'
+import type {
+  LocalUploadResult,
+  MediaAsset,
+  MediaResourceType,
+  MediaSignature,
+  MediaUsage,
+  MyMediaItem,
+  PagedResult,
+  RegisterMediaPayload,
+} from './types'
 
 export const mediaApi = {
-  async getSignature(context: 'Post' | 'Message' | 'Avatar' | 'Cover' | 'Album' | 'Locket'): Promise<MediaSignature> {
+  async getSignature(
+    context: 'Post' | 'Message' | 'Avatar' | 'Cover' | 'Album' | 'Locket',
+    resourceType: MediaResourceType = 'Image',
+  ): Promise<MediaSignature> {
     const { data } = await http.post<MediaSignature>('/api/media/signature', {
       context,
-      resourceType: 'Image',
+      resourceType,
     })
     return data
   },
 
-  /** Tải tệp lên nơi lưu trữ và trả về thông tin để đăng ký. */
+  /** Tải tệp lên nơi lưu trữ (Cloudinary hoặc Local) và trả về metadata để đăng ký. */
   async upload(signature: MediaSignature, file: File): Promise<LocalUploadResult> {
+    const resolvedMime = resolveFileMimeType(file)
+    const detectedKind = detectMediaKind(resolvedMime) ?? 'Image'
+
     if (signature.provider === 'Cloudinary') {
       const form = new FormData()
       form.append('file', file)
@@ -35,14 +55,31 @@ export const mediaApi = {
         public_id: string
         secure_url: string
         bytes: number
+        width?: number
+        height?: number
+        duration?: number
       }>(signature.uploadUrl, form)
+
+      const thumbnailUrl =
+        detectedKind === 'Image'
+          ? data.secure_url
+          : detectedKind === 'Video'
+            ? deriveCloudinaryVideoThumbnail(data.secure_url)
+            : null
 
       return {
         provider: 'Cloudinary',
         providerPublicId: data.public_id,
         url: data.secure_url,
-        mimeType: file.type,
-        sizeBytes: data.bytes,
+        mimeType: resolvedMime || 'application/octet-stream',
+        sizeBytes: data.bytes || file.size,
+        thumbnailUrl,
+        originalFilename: file.name,
+        resourceType: detectedKind,
+        width: data.width ?? null,
+        height: data.height ?? null,
+        durationSeconds:
+          typeof data.duration === 'number' ? Number(data.duration.toFixed(2)) : null,
       }
     }
 
@@ -51,11 +88,46 @@ export const mediaApi = {
     const { data } = await http.post<LocalUploadResult>(signature.uploadUrl, form, {
       headers: { 'Content-Type': 'multipart/form-data' },
     })
-    return data
+
+    return {
+      ...data,
+      originalFilename: data.originalFilename ?? file.name,
+      resourceType: data.resourceType ?? detectedKind,
+      thumbnailUrl:
+        data.thumbnailUrl ?? (detectedKind === 'Image' ? data.url : null),
+    }
   },
 
   async register(payload: RegisterMediaPayload): Promise<MediaAsset> {
     const { data } = await http.post<MediaAsset>('/api/media', payload)
     return data
+  },
+
+  async listMine(
+    options: {
+      type?: 'All' | MediaResourceType
+      context?: string
+      search?: string
+      cursor?: string | null
+      limit?: number
+    } = {},
+  ): Promise<PagedResult<MyMediaItem>> {
+    const params: Record<string, string | number> = { limit: options.limit ?? 24 }
+    if (options.type && options.type !== 'All') params.type = options.type
+    if (options.context && options.context !== 'All') params.context = options.context
+    if (options.search?.trim()) params.search = options.search.trim()
+    if (options.cursor) params.cursor = options.cursor
+
+    const { data } = await http.get<PagedResult<MyMediaItem>>('/api/media/me', { params })
+    return data
+  },
+
+  async getUsage(): Promise<MediaUsage> {
+    const { data } = await http.get<MediaUsage>('/api/media/me/usage')
+    return data
+  },
+
+  async remove(id: string): Promise<void> {
+    await http.delete(`/api/media/${id}`)
   },
 }

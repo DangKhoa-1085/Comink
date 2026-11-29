@@ -55,10 +55,24 @@ internal static class PostMapping
             .AsNoTracking()
             .Where(pm => allPostIds.Contains(pm.PostId))
             .Join(
-                db.MediaAssets.AsNoTracking(),
+                db.MediaAssets.AsNoTracking().Where(m => m.DeletedAt == null),
                 pm => pm.MediaId,
                 m => m.Id,
-                (pm, m) => new { pm.PostId, pm.SortOrder, m.Id, m.Url, m.ThumbnailUrl, m.Width, m.Height })
+                (pm, m) => new
+                {
+                    pm.PostId,
+                    pm.SortOrder,
+                    m.Id,
+                    m.Url,
+                    m.ThumbnailUrl,
+                    m.Width,
+                    m.Height,
+                    m.ResourceType,
+                    m.MimeType,
+                    m.OriginalFilename,
+                    m.SizeBytes,
+                    m.DurationSeconds
+                })
             .OrderBy(row => row.SortOrder)
             .ToListAsync(cancellationToken);
 
@@ -67,7 +81,17 @@ internal static class PostMapping
             .ToDictionary(
                 g => g.Key,
                 g => (IReadOnlyList<MediaDto>)g
-                    .Select(row => new MediaDto(row.Id, row.Url, row.ThumbnailUrl, row.Width, row.Height))
+                    .Select(row => new MediaDto(
+                        row.Id,
+                        row.Url,
+                        row.ThumbnailUrl,
+                        row.Width,
+                        row.Height,
+                        row.ResourceType.ToString(),
+                        row.MimeType,
+                        row.OriginalFilename,
+                        row.SizeBytes,
+                        row.DurationSeconds))
                     .ToList());
 
         // 4) Người xem đã thích bài nào — 1 truy vấn

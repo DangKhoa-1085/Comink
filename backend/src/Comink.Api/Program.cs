@@ -41,7 +41,7 @@ try
     var envFilePath = FindEnvFile(Directory.GetCurrentDirectory());
     if (envFilePath is not null)
     {
-        DotNetEnv.Env.Load(envFilePath);
+        DotNetEnv.Env.NoClobber().Load(envFilePath);
         Log.Information("Đã nạp cấu hình từ {EnvFile}", envFilePath);
     }
     else
@@ -343,6 +343,7 @@ try
     app.MapPostEndpoints();
     app.MapCommentEndpoints();
     app.MapMediaEndpoints();
+    app.MapAlbumEndpoints();
     app.MapLocketEndpoints();
     app.MapMessagingEndpoints();
     app.MapCallEndpoints();

@@ -36,8 +36,10 @@ public class ApplicationDbContext : IdentityDbContext<
     public DbSet<LocketRecipient> LocketRecipients => Set<LocketRecipient>();
     public DbSet<LocketReaction> LocketReactions => Set<LocketReaction>();
 
-    // --- Hình ảnh và tệp (Giai đoạn 2) ---
+    // --- Hình ảnh và tệp (Giai đoạn 2 & [NC] 3.4) ---
     public DbSet<MediaAsset> MediaAssets => Set<MediaAsset>();
+    public DbSet<Album> Albums => Set<Album>();
+    public DbSet<AlbumItem> AlbumItems => Set<AlbumItem>();
 
     // --- Nhắn tin (Giai đoạn 3) ---
     public DbSet<Conversation> Conversations => Set<Conversation>();

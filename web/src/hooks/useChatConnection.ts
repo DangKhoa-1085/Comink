@@ -127,6 +127,9 @@ export function useChatConnection(enabled: boolean): ChatConnectionState {
       appendMessageToCache(queryClient, message)
       queryClient.invalidateQueries({ queryKey: ['messages', message.conversationId] })
       queryClient.invalidateQueries({ queryKey: ['conversations'] })
+      if (message.attachments.length > 0) {
+        queryClient.invalidateQueries({ queryKey: ['conversation-media', message.conversationId] })
+      }
     })
 
     // --- NC GĐ 7: trạng thái online ---
@@ -212,6 +215,7 @@ export function useChatConnection(enabled: boolean): ChatConnectionState {
       replaceMessageInCache(queryClient, message)
       // Danh sách hội thoại có thể đổi preview (tin cuối bị thu hồi/sửa).
       queryClient.invalidateQueries({ queryKey: ['conversations'] })
+      queryClient.invalidateQueries({ queryKey: ['conversation-media', message.conversationId] })
     })
 
     // --- NC Ưu tiên 2: danh sách ghim thay đổi (ghim/bỏ ghim/thu hồi tin đang ghim) ---

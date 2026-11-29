@@ -1,8 +1,18 @@
 // DTO cho bài viết, media và bình luận (docs/05_api_contract.md mục 7.4–7.6).
 namespace Comink.Application.Social.Dtos;
 
-/// <summary>Ảnh đính kèm của bài viết.</summary>
-public record MediaDto(Guid Id, string Url, string? ThumbnailUrl, int? Width, int? Height);
+/// <summary>Ảnh hoặc video đính kèm của bài viết.</summary>
+public record MediaDto(
+    Guid Id,
+    string Url,
+    string? ThumbnailUrl,
+    int? Width,
+    int? Height,
+    string ResourceType = "Image",
+    string? MimeType = null,
+    string? OriginalFilename = null,
+    long SizeBytes = 0,
+    decimal? DurationSeconds = null);
 
 /// <summary>Bài viết trả về cho client.</summary>
 public record PostDto(

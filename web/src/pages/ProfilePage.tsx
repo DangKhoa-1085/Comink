@@ -12,16 +12,20 @@ import { ApiError } from '../lib/http'
 import { translateErrorCode } from '../lib/errorMessages'
 import { profileSchema, type ProfileFormValues } from '../lib/validation'
 import { useAuthStore } from '../stores/authStore'
+import { imageViewer } from '../stores/imageViewerStore'
 import { toast } from '../stores/toastStore'
 import { useLanguage, type SupportedLanguage } from '../hooks/useLanguage'
 import { useTheme } from '../hooks/useTheme'
 import { Avatar } from '../components/social/Avatar'
+import { AlbumsSection } from '../components/social/AlbumsSection'
+import { MyMediaManager } from '../components/social/MyMediaManager'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { Alert, Card, FieldError, Label, Spinner } from '../components/ui/Feedback'
+import { AvatarZoomOverlay, ImageZoomBadge } from '../components/ui/ImageLightbox'
 import { cn } from '../lib/utils'
 
-type ProfileTab = 'edit' | 'account' | 'settings'
+type ProfileTab = 'edit' | 'albums' | 'files' | 'account' | 'settings'
 type ImageTarget = 'avatar' | 'cover'
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -214,6 +218,8 @@ export function ProfilePage() {
 
   const tabs: { id: ProfileTab; label: string }[] = [
     { id: 'edit', label: t('profile.tab_edit') },
+    { id: 'albums', label: t('profile.tab_albums') },
+    { id: 'files', label: t('profile.tab_files') },
     { id: 'account', label: t('profile.tab_account') },
     { id: 'settings', label: t('profile.tab_settings') },
   ]
@@ -236,13 +242,22 @@ export function ProfilePage() {
           onChange={(event) => void handleImageUpload(event.target.files?.[0], 'avatar')}
         />
 
-        <div className="relative h-36 bg-gradient-to-r from-sky-700 via-sky-500 to-cyan-400 sm:h-44">
+        <div className={cn('relative h-36 overflow-hidden bg-gradient-to-r from-sky-700 via-sky-500 to-cyan-400 sm:h-44', profile.coverUrl && 'group')}>
           {profile.coverUrl && (
-            <img
-              src={profile.coverUrl}
-              alt=""
-              className="h-full w-full object-cover"
-            />
+            <>
+              <img
+                src={profile.coverUrl}
+                alt=""
+                onClick={() =>
+                  imageViewer.openImage({
+                    url: profile.coverUrl!,
+                    caption: profile.displayName,
+                  })
+                }
+                className="h-full w-full cursor-pointer object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+              />
+              <ImageZoomBadge position="top-left" size="md" />
+            </>
           )}
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/15" />
 
@@ -287,7 +302,24 @@ export function ProfilePage() {
           <div className="relative z-10 -mt-10 flex flex-wrap items-end justify-between gap-3">
             <div className="flex min-w-0 items-end gap-3.5">
               <div className="relative shrink-0 rounded-full bg-white p-1 ring-2 ring-white dark:bg-[#121826] dark:ring-[#121826]">
-                <Avatar name={profile.displayName} url={profile.avatarUrl} size="lg" />
+                {profile.avatarUrl ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      imageViewer.openImage({
+                        url: profile.avatarUrl!,
+                        caption: profile.displayName,
+                      })
+                    }
+                    aria-label={t('lightbox.open_image')}
+                    className="group relative block cursor-pointer overflow-hidden rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                  >
+                    <Avatar name={profile.displayName} url={profile.avatarUrl} size="lg" />
+                    <AvatarZoomOverlay />
+                  </button>
+                ) : (
+                  <Avatar name={profile.displayName} url={profile.avatarUrl} size="lg" />
+                )}
                 <button
                   type="button"
                   onClick={() => avatarInputRef.current?.click()}
@@ -447,6 +479,10 @@ export function ProfilePage() {
           </form>
         </Card>
       )}
+
+      {tab === 'albums' && <AlbumsSection userId={profile.id} isOwner />}
+
+      {tab === 'files' && <MyMediaManager />}
 
       {tab === 'account' && (
         <Card>

@@ -21,9 +21,11 @@ import { Avatar } from './Avatar'
 import { LocketImageEditorModal } from './LocketImageEditorModal'
 import { Button } from '../ui/Button'
 import { Skeleton } from '../ui/Feedback'
+import { ImageZoomBadge } from '../ui/ImageLightbox'
 import { timeAgo } from '../../lib/format'
 import { ApiError } from '../../lib/http'
 import { translateErrorCode } from '../../lib/errorMessages'
+import { imageViewer } from '../../stores/imageViewerStore'
 import { toast } from '../../stores/toastStore'
 
 interface FlyingEmoji {
@@ -307,12 +309,24 @@ export function LocketWidget() {
         </div>
       ) : currentMoment ? (
         <div className="space-y-2.5">
-          <div className="relative aspect-square w-full overflow-hidden rounded-2xl border border-slate-200 bg-[#080B14] dark:border-slate-700">
+          <div className="group relative aspect-square w-full overflow-hidden rounded-2xl border border-slate-200 bg-[#080B14] dark:border-slate-700">
             <img
               src={currentMoment.imageUrl}
               alt={currentMoment.caption ?? currentMoment.author.displayName}
-              className="h-full w-full object-cover"
+              onClick={() =>
+                imageViewer.openGallery(
+                  filteredMoments.map((item) => ({
+                    url: item.imageUrl,
+                    caption: item.caption,
+                    senderName: item.isMine ? t('locket.you') : item.author.displayName,
+                    createdAt: item.createdAt,
+                  })),
+                  safeIndex,
+                )
+              }
+              className="h-full w-full cursor-pointer object-cover transition-transform duration-200 group-hover:scale-[1.03]"
             />
+            <ImageZoomBadge position="bottom-right" size="md" />
 
             {/* Thanh thông tin tác giả + thời hạn 24h + nút xóa của chủ sở hữu */}
             <div className="absolute inset-x-2 top-2 flex items-center justify-between gap-2">
