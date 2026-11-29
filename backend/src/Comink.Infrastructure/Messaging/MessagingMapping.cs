@@ -38,13 +38,19 @@ internal static class MessagingMapping
             isDeleted
                 ? []
                 : message.Attachments
+                    .Where(a => a.Media.DeletedAt == null)
                     .OrderBy(a => a.SortOrder)
                     .Select(a => new MessageAttachmentDto(
                         a.MediaId,
                         a.Media.Url,
                         a.Media.ThumbnailUrl,
                         a.Media.Width,
-                        a.Media.Height))
+                        a.Media.Height,
+                        a.Media.ResourceType.ToString(),
+                        a.Media.MimeType,
+                        a.Media.OriginalFilename,
+                        a.Media.SizeBytes,
+                        a.Media.DurationSeconds))
                     .ToList(),
             message.ClientMessageId,
             message.CreatedAt,

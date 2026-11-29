@@ -37,13 +37,18 @@ public static class ErrorCodes
     public const string CommentNotFound = "COMMENT_NOT_FOUND";
     public const string CommentReplyDepthExceeded = "COMMENT_REPLY_DEPTH_EXCEEDED";
 
-    // --- Media (Giai đoạn 2) ---
+    // --- Media (Giai đoạn 2 & [NC]) ---
     public const string MediaUnsupportedType = "MEDIA_UNSUPPORTED_TYPE";
     public const string MediaTooLarge = "MEDIA_TOO_LARGE";
+    public const string MediaQuotaExceeded = "MEDIA_QUOTA_EXCEEDED";
     public const string MediaNotFound = "MEDIA_NOT_FOUND";
 
     /// <summary>Tệp không thuộc người gửi hoặc sai ngữ cảnh sử dụng (dùng cho tin nhắn).</summary>
     public const string MediaNotOwned = "MEDIA_NOT_OWNED";
+
+    // --- Album ảnh / video ([NC]) ---
+    public const string AlbumNotFound = "ALBUM_NOT_FOUND";
+    public const string AlbumItemInvalidType = "ALBUM_ITEM_INVALID_TYPE";
 
     // --- Nhắn tin (Giai đoạn 3) — docs/05_api_contract.md mục 8.8 ---
     public const string ConversationNotFound = "CONVERSATION_NOT_FOUND";

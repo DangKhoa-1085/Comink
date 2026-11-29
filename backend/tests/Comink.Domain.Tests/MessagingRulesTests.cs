@@ -82,6 +82,16 @@ public class MessagingRulesTests
         Assert.Equal(expected, MessageRules.ResolveType(attachments));
 
     [Fact]
+    public void ResolveType_FromResourceTypes_DetectsVideoFileImageAndText()
+    {
+        Assert.Equal(MessageType.Text, MessageRules.ResolveType(Array.Empty<MediaResourceType>()));
+        Assert.Equal(MessageType.Image, MessageRules.ResolveType([MediaResourceType.Image]));
+        Assert.Equal(MessageType.File, MessageRules.ResolveType([MediaResourceType.File]));
+        Assert.Equal(MessageType.Video, MessageRules.ResolveType([MediaResourceType.Video]));
+        Assert.Equal(MessageType.Video, MessageRules.ResolveType([MediaResourceType.Image, MediaResourceType.Video]));
+    }
+
+    [Fact]
     public void MaxAttachments_IsTen() => Assert.Equal(10, MessageRules.MaxAttachments);
 
     // --- Mốc đã đọc (NC Giai đoạn 7) ---

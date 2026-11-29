@@ -1,4 +1,4 @@
-// Nghiệp vụ media: cấp thông tin upload, nhận tệp (dev) và đăng ký tài sản.
+// Nghiệp vụ media: cấp thông tin upload, nhận tệp (dev), đăng ký tài sản và quản lý kho tệp.
 using Comink.Application.Common;
 using Comink.Application.Common.Interfaces;
 using Comink.Application.Social.Abstractions;
@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Comink.Infrastructure.Social;
 
-/// <summary>Cấp thông tin upload, nhận tệp khi dev và đăng ký tài sản media vào DB.</summary>
+/// <summary>Cấp thông tin upload, nhận tệp khi dev, đăng ký và quản lý tài sản media trong DB.</summary>
 public class MediaService : IMediaService
 {
     private readonly ApplicationDbContext _db;
@@ -61,20 +61,28 @@ public class MediaService : IMediaService
             return OperationResult<LocalUploadResultDto>.Failure(ErrorCodes.ValidationFailed);
         }
 
-        if (!MediaLimits.IsAllowedImage(contentType))
+        var normalizedMime = MediaLimits.NormalizeMimeType(contentType, fileName);
+        var resourceTypeName = MediaLimits.ResolveResourceType(normalizedMime, fileName);
+        if (resourceTypeName is null || !MediaLimits.IsAllowedForContext(context, resourceTypeName))
         {
             return OperationResult<LocalUploadResultDto>.Failure(ErrorCodes.MediaUnsupportedType);
         }
 
-        if (sizeBytes <= 0 || sizeBytes > MediaLimits.MaxImageBytes)
+        if (sizeBytes <= 0 || sizeBytes > MediaLimits.MaxBytesForResourceType(resourceTypeName))
         {
             return OperationResult<LocalUploadResultDto>.Failure(ErrorCodes.MediaTooLarge);
+        }
+
+        var usedBytes = await GetUsedBytesAsync(currentUserId, cancellationToken);
+        if (usedBytes + sizeBytes > MediaLimits.MaxUserStorageBytes)
+        {
+            return OperationResult<LocalUploadResultDto>.Failure(ErrorCodes.MediaQuotaExceeded);
         }
 
         StoredMedia stored;
         try
         {
-            stored = await _storage.SaveAsync(context, fileName, contentType, sizeBytes, content, cancellationToken);
+            stored = await _storage.SaveAsync(context, fileName, normalizedMime, sizeBytes, content, cancellationToken);
         }
         catch (NotSupportedException)
         {
@@ -82,12 +90,16 @@ public class MediaService : IMediaService
             return OperationResult<LocalUploadResultDto>.Failure(ErrorCodes.ValidationFailed);
         }
 
+        var sanitizedFilename = SanitizeFilename(fileName);
         return OperationResult<LocalUploadResultDto>.Success(new LocalUploadResultDto(
             stored.Provider,
             stored.ProviderPublicId,
             stored.Url,
             stored.MimeType,
-            stored.SizeBytes));
+            stored.SizeBytes,
+            stored.ThumbnailUrl,
+            sanitizedFilename,
+            resourceTypeName));
     }
 
     /// <inheritdoc />
@@ -101,12 +113,14 @@ public class MediaService : IMediaService
             return OperationResult<MediaAssetDto>.Failure(ErrorCodes.ValidationFailed);
         }
 
-        if (!MediaLimits.IsAllowedImage(request.MimeType))
+        var normalizedMime = MediaLimits.NormalizeMimeType(request.MimeType, request.OriginalFilename);
+        var resourceTypeName = MediaLimits.ResolveResourceType(normalizedMime, request.OriginalFilename);
+        if (resourceTypeName is null || !MediaLimits.IsAllowedForContext(request.Context, resourceTypeName))
         {
             return OperationResult<MediaAssetDto>.Failure(ErrorCodes.MediaUnsupportedType);
         }
 
-        if (request.SizeBytes <= 0 || request.SizeBytes > MediaLimits.MaxImageBytes)
+        if (request.SizeBytes <= 0 || request.SizeBytes > MediaLimits.MaxBytesForResourceType(resourceTypeName))
         {
             return OperationResult<MediaAssetDto>.Failure(ErrorCodes.MediaTooLarge);
         }
@@ -118,7 +132,7 @@ public class MediaService : IMediaService
 
         var provider = ParseProvider(_storage.Provider);
 
-        // Đăng ký lại cùng một tệp → trả về bản đã có (idempotent).
+        // Kiểm tra idempotency trước khi kiểm tra quota để tránh cộng trùng dung lượng của chính tệp này.
         var existing = await _db.MediaAssets
             .AsNoTracking()
             .FirstOrDefaultAsync(
@@ -127,9 +141,17 @@ public class MediaService : IMediaService
 
         if (existing is not null)
         {
-            return OperationResult<MediaAssetDto>.Success(
-                new MediaAssetDto(existing.Id, existing.Url, existing.ThumbnailUrl, existing.Width, existing.Height));
+            return OperationResult<MediaAssetDto>.Success(ToAssetDto(existing));
         }
+
+        var usedBytes = await GetUsedBytesAsync(currentUserId, cancellationToken);
+        if (usedBytes + request.SizeBytes > MediaLimits.MaxUserStorageBytes)
+        {
+            return OperationResult<MediaAssetDto>.Failure(ErrorCodes.MediaQuotaExceeded);
+        }
+
+        var resourceType = ParseResourceType(resourceTypeName);
+        var sanitizedFilename = SanitizeFilename(request.OriginalFilename);
 
         var asset = new MediaAsset
         {
@@ -138,11 +160,13 @@ public class MediaService : IMediaService
             ProviderPublicId = request.ProviderPublicId,
             Url = request.Url,
             ThumbnailUrl = request.ThumbnailUrl,
-            ResourceType = MediaResourceType.Image,
-            MimeType = request.MimeType,
+            ResourceType = resourceType,
+            MimeType = normalizedMime,
+            OriginalFilename = sanitizedFilename,
             SizeBytes = request.SizeBytes,
             Width = request.Width,
             Height = request.Height,
+            DurationSeconds = request.DurationSeconds,
             Context = ParseContext(request.Context)
         };
 
@@ -157,8 +181,223 @@ public class MediaService : IMediaService
             return OperationResult<MediaAssetDto>.Failure(ErrorCodes.ValidationFailed);
         }
 
-        return OperationResult<MediaAssetDto>.Success(
-            new MediaAssetDto(asset.Id, asset.Url, asset.ThumbnailUrl, asset.Width, asset.Height));
+        return OperationResult<MediaAssetDto>.Success(ToAssetDto(asset));
+    }
+
+    /// <inheritdoc />
+    public async Task<OperationResult<PagedList<MyMediaItemDto>>> GetMyMediaAsync(
+        Guid currentUserId,
+        string? resourceType,
+        string? context,
+        string? search,
+        string? cursor,
+        int limit,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _db.MediaAssets
+            .AsNoTracking()
+            .Where(m => m.OwnerId == currentUserId && m.DeletedAt == null);
+
+        if (!string.IsNullOrWhiteSpace(resourceType) &&
+            !string.Equals(resourceType, "All", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Enum.TryParse<MediaResourceType>(resourceType, ignoreCase: true, out var parsedType))
+            {
+                return OperationResult<PagedList<MyMediaItemDto>>.Failure(ErrorCodes.ValidationFailed);
+            }
+
+            query = query.Where(m => m.ResourceType == parsedType);
+        }
+
+        if (!string.IsNullOrWhiteSpace(context) &&
+            !string.Equals(context, "All", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Enum.TryParse<MediaContext>(context, ignoreCase: true, out var parsedContext))
+            {
+                return OperationResult<PagedList<MyMediaItemDto>>.Failure(ErrorCodes.ValidationFailed);
+            }
+
+            query = query.Where(m => m.Context == parsedContext);
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var trimmed = search.Trim();
+            var escaped = trimmed.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+            query = query.Where(m => m.OriginalFilename != null && EF.Functions.ILike(m.OriginalFilename, $"%{escaped}%", "\\"));
+        }
+
+        if (!string.IsNullOrWhiteSpace(cursor))
+        {
+            var decoded = CursorCodec.TryDecode(cursor);
+            if (decoded is null)
+            {
+                return OperationResult<PagedList<MyMediaItemDto>>.Failure(ErrorCodes.ValidationFailed);
+            }
+
+            var cursorCreatedAt = decoded.Value.CreatedAt;
+            var cursorId = decoded.Value.Id;
+            query = query.Where(m => m.CreatedAt < cursorCreatedAt ||
+                                     (m.CreatedAt == cursorCreatedAt && m.Id.CompareTo(cursorId) < 0));
+        }
+
+        var pageSize = Math.Clamp(limit, 1, 50);
+        var rows = await query
+            .OrderByDescending(m => m.CreatedAt)
+            .ThenByDescending(m => m.Id)
+            .Take(pageSize + 1)
+            .Select(m => new MyMediaItemDto(
+                m.Id,
+                m.Url,
+                m.ThumbnailUrl,
+                m.ResourceType.ToString(),
+                m.MimeType,
+                m.OriginalFilename,
+                m.SizeBytes,
+                m.Width,
+                m.Height,
+                m.DurationSeconds,
+                m.Context.ToString(),
+                m.CreatedAt))
+            .ToListAsync(cancellationToken);
+
+        var hasMore = rows.Count > pageSize;
+        var items = hasMore ? rows.Take(pageSize).ToList() : rows;
+        var nextCursor = hasMore && items.Count > 0
+            ? CursorCodec.Encode(items[^1].CreatedAt, items[^1].Id)
+            : null;
+
+        return OperationResult<PagedList<MyMediaItemDto>>.Success(
+            new PagedList<MyMediaItemDto>(items, nextCursor, hasMore));
+    }
+
+    /// <inheritdoc />
+    public async Task<OperationResult<MediaUsageDto>> GetUsageAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var grouped = await _db.MediaAssets
+            .AsNoTracking()
+            .Where(m => m.OwnerId == currentUserId && m.DeletedAt == null)
+            .GroupBy(m => m.ResourceType)
+            .Select(g => new
+            {
+                ResourceType = g.Key,
+                Bytes = g.Sum(x => x.SizeBytes),
+                Count = g.Count()
+            })
+            .ToListAsync(cancellationToken);
+
+        long imageBytes = 0;
+        long videoBytes = 0;
+        long fileBytes = 0;
+        var totalCount = 0;
+
+        foreach (var row in grouped)
+        {
+            totalCount += row.Count;
+            switch (row.ResourceType)
+            {
+                case MediaResourceType.Image:
+                    imageBytes = row.Bytes;
+                    break;
+                case MediaResourceType.Video:
+                    videoBytes = row.Bytes;
+                    break;
+                case MediaResourceType.File:
+                    fileBytes = row.Bytes;
+                    break;
+            }
+        }
+
+        var totalBytes = imageBytes + videoBytes + fileBytes;
+        return OperationResult<MediaUsageDto>.Success(new MediaUsageDto(
+            totalBytes,
+            MediaLimits.MaxUserStorageBytes,
+            imageBytes,
+            videoBytes,
+            fileBytes,
+            totalCount));
+    }
+
+    /// <inheritdoc />
+    public async Task<OperationResult<bool>> DeleteAsync(
+        Guid currentUserId,
+        Guid mediaId,
+        CancellationToken cancellationToken = default)
+    {
+        var asset = await _db.MediaAssets
+            .FirstOrDefaultAsync(m => m.Id == mediaId && m.DeletedAt == null, cancellationToken);
+
+        if (asset is null)
+        {
+            return OperationResult<bool>.Failure(ErrorCodes.MediaNotFound);
+        }
+
+        if (asset.OwnerId != currentUserId)
+        {
+            return OperationResult<bool>.Failure(ErrorCodes.MediaNotOwned);
+        }
+
+        asset.DeletedAt = DateTimeOffset.UtcNow;
+
+        // Gỡ media khỏi các album (và ảnh bìa) thuộc người dùng để không còn liên kết trỏ tới tệp đã xóa.
+        var affectedAlbums = await _db.Albums
+            .Where(a => a.OwnerId == currentUserId && a.CoverMediaId == mediaId)
+            .ToListAsync(cancellationToken);
+
+        foreach (var album in affectedAlbums)
+        {
+            album.CoverMediaId = null;
+        }
+
+        var albumItems = await _db.AlbumItems
+            .Where(i => i.MediaId == mediaId && i.Album.OwnerId == currentUserId)
+            .ToListAsync(cancellationToken);
+
+        if (albumItems.Count > 0)
+        {
+            _db.AlbumItems.RemoveRange(albumItems);
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return OperationResult<bool>.Success(true);
+    }
+
+    private async Task<long> GetUsedBytesAsync(Guid userId, CancellationToken cancellationToken) =>
+        await _db.MediaAssets
+            .AsNoTracking()
+            .Where(m => m.OwnerId == userId && m.DeletedAt == null)
+            .SumAsync(m => (long?)m.SizeBytes, cancellationToken) ?? 0L;
+
+    private static MediaAssetDto ToAssetDto(MediaAsset asset) =>
+        new(
+            asset.Id,
+            asset.Url,
+            asset.ThumbnailUrl,
+            asset.Width,
+            asset.Height,
+            asset.ResourceType.ToString(),
+            asset.MimeType,
+            asset.OriginalFilename,
+            asset.SizeBytes,
+            asset.DurationSeconds);
+
+    private static string? SanitizeFilename(string? fileName)
+    {
+        if (string.IsNullOrWhiteSpace(fileName))
+        {
+            return null;
+        }
+
+        var trimmed = Path.GetFileName(fileName.Trim());
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return null;
+        }
+
+        return trimmed.Length <= 255 ? trimmed : trimmed[..255];
     }
 
     private static MediaProvider ParseProvider(string value) =>
@@ -166,4 +405,7 @@ public class MediaService : IMediaService
 
     private static MediaContext ParseContext(string value) =>
         Enum.TryParse<MediaContext>(value, ignoreCase: true, out var context) ? context : MediaContext.Post;
+
+    private static MediaResourceType ParseResourceType(string value) =>
+        Enum.TryParse<MediaResourceType>(value, ignoreCase: true, out var type) ? type : MediaResourceType.Image;
 }

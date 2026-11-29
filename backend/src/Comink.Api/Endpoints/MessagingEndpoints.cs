@@ -45,6 +45,11 @@ public static class MessagingEndpoints
             .Produces<PagedList<MessageDto>>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        conversations.MapGet("/{id:guid}/media", GetConversationMediaAsync)
+            .WithName("GetConversationMedia")
+            .Produces<PagedList<ConversationMediaItemDto>>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         conversations.MapPost("/{id:guid}/messages", SendMessageAsync)
             .WithName("SendMessage")
             .Produces<MessageDto>(StatusCodes.Status201Created)
@@ -281,6 +286,32 @@ public static class MessagingEndpoints
             before,
             after,
             limit,
+            cancellationToken);
+
+        return ApiResults.FromResult(result, page => Results.Ok(page));
+    }
+
+    private static async Task<IResult> GetConversationMediaAsync(
+        Guid id,
+        IMessageService messageService,
+        HttpContext httpContext,
+        CancellationToken cancellationToken,
+        string? cursor = null,
+        int limit = 30,
+        string? type = null)
+    {
+        var userId = CurrentUser.GetUserId(httpContext.User);
+        if (userId is null)
+        {
+            return ApiResults.Problem(ErrorCodes.Unauthorized);
+        }
+
+        var result = await messageService.GetMediaAsync(
+            userId.Value,
+            id,
+            cursor,
+            limit,
+            type,
             cancellationToken);
 
         return ApiResults.FromResult(result, page => Results.Ok(page));

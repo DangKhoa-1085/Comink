@@ -92,7 +92,17 @@ public record ConversationMemberDto(
     string Role = "Member");
 
 /// <summary>Tệp đính kèm của tin nhắn.</summary>
-public record MessageAttachmentDto(Guid MediaId, string Url, string? ThumbnailUrl, int? Width, int? Height);
+public record MessageAttachmentDto(
+    Guid MediaId,
+    string Url,
+    string? ThumbnailUrl,
+    int? Width,
+    int? Height,
+    string ResourceType = "Image",
+    string? MimeType = null,
+    string? OriginalFilename = null,
+    long SizeBytes = 0,
+    decimal? DurationSeconds = null);
 
 /// <summary>Ảnh chụp tối thiểu của tin được phản hồi, hiển thị trong bong bóng trích dẫn.</summary>
 /// <param name="IsDeleted">Tin gốc đã bị thu hồi — client hiện "Tin nhắn đã bị thu hồi".</param>
@@ -180,3 +190,20 @@ public record ConversationSummaryDto(
     bool IsMuted,
     DateTimeOffset? MutedUntil,
     string? AvatarUrl = null);
+
+/// <summary>Một phương tiện hoặc tệp đã gửi trong hội thoại (dùng cho mục Ảnh/Video/Tài liệu đã gửi).</summary>
+public record ConversationMediaItemDto(
+    Guid MediaId,
+    Guid MessageId,
+    Guid SenderId,
+    string SenderDisplayName,
+    string Url,
+    string? ThumbnailUrl,
+    int? Width,
+    int? Height,
+    DateTimeOffset CreatedAt,
+    string ResourceType = "Image",
+    string? MimeType = null,
+    string? OriginalFilename = null,
+    long SizeBytes = 0,
+    decimal? DurationSeconds = null);

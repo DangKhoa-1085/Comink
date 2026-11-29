@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useNavigate } from 'react-router-dom'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -5,17 +6,20 @@ import { MessageCircle } from 'lucide-react'
 import { conversationsApi } from '../api/conversations'
 import { postsApi } from '../api/posts'
 import { usersApi } from '../api/users'
+import { AlbumsSection } from '../components/social/AlbumsSection'
 import { Avatar } from '../components/social/Avatar'
 import { PostCard } from '../components/social/PostCard'
 import { RelationshipActions } from '../components/social/RelationshipActions'
 import { Button } from '../components/ui/Button'
 import { Alert, Spinner } from '../components/ui/Feedback'
+import { AvatarZoomOverlay, ImageZoomBadge } from '../components/ui/ImageLightbox'
 import { toast } from '../stores/toastStore'
 import { ApiError } from '../lib/http'
 import { translateErrorCode } from '../lib/errorMessages'
 import { useInfiniteScroll } from '../hooks/useInfiniteScroll'
 import { useIncomingRequestIds } from '../hooks/useIncomingRequestIds'
 import { useAuthStore } from '../stores/authStore'
+import { imageViewer } from '../stores/imageViewerStore'
 import { timeAgo } from '../lib/format'
 
 /** Trang cá nhân công khai: hồ sơ, số liệu và bài viết (lọc theo quyền xem ở backend). */
@@ -26,6 +30,7 @@ export function UserProfilePage() {
   const queryClient = useQueryClient()
   const me = useAuthStore((state) => state.user)
   const incomingRequests = useIncomingRequestIds()
+  const [activeTab, setActiveTab] = useState<'posts' | 'albums'>('posts')
 
   const profileQuery = useQuery({
     queryKey: ['public-profile', id],
@@ -88,13 +93,22 @@ export function UserProfilePage() {
   return (
     <div className="mx-auto max-w-2xl space-y-5">
       <section className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs dark:border-slate-800 dark:bg-[#121826]">
-        <div className="relative h-36 bg-gradient-to-r from-sky-700 via-sky-500 to-cyan-400 sm:h-44">
+        <div className={`relative h-36 overflow-hidden bg-gradient-to-r from-sky-700 via-sky-500 to-cyan-400 sm:h-44 ${profile.coverUrl ? 'group' : ''}`}>
           {profile.coverUrl && (
-            <img
-              src={profile.coverUrl}
-              alt=""
-              className="h-full w-full object-cover"
-            />
+            <>
+              <img
+                src={profile.coverUrl}
+                alt=""
+                onClick={() =>
+                  imageViewer.openImage({
+                    url: profile.coverUrl!,
+                    caption: profile.displayName,
+                  })
+                }
+                className="h-full w-full cursor-pointer object-cover transition-transform duration-200 group-hover:scale-[1.02]"
+              />
+              <ImageZoomBadge position="top-right" size="md" />
+            </>
           )}
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-black/10" />
           <span className="absolute bottom-3 right-4 rounded-full bg-black/35 px-3 py-1 text-xs font-semibold text-white backdrop-blur-xs">
@@ -106,7 +120,24 @@ export function UserProfilePage() {
           <div className="relative z-10 -mt-10 flex flex-wrap items-end justify-between gap-3">
             <div className="flex min-w-0 items-end gap-3.5">
               <div className="shrink-0 rounded-full bg-white p-1 ring-2 ring-white dark:bg-[#121826] dark:ring-[#121826]">
-                <Avatar name={profile.displayName} url={profile.avatarUrl} size="lg" />
+                {profile.avatarUrl ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      imageViewer.openImage({
+                        url: profile.avatarUrl!,
+                        caption: profile.displayName,
+                      })
+                    }
+                    aria-label={t('lightbox.open_image')}
+                    className="group relative block cursor-pointer overflow-hidden rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                  >
+                    <Avatar name={profile.displayName} url={profile.avatarUrl} size="lg" />
+                    <AvatarZoomOverlay />
+                  </button>
+                ) : (
+                  <Avatar name={profile.displayName} url={profile.avatarUrl} size="lg" />
+                )}
               </div>
               <div className="min-w-0 pt-11">
                 <h1 className="truncate text-xl font-bold text-slate-900 dark:text-slate-100">
@@ -184,9 +215,34 @@ export function UserProfilePage() {
         </div>
       </section>
 
-      <h2 className="text-sm font-bold text-slate-600 dark:text-slate-300">{t('social.posts')}</h2>
+      <div className="flex items-center gap-1.5">
+        <button
+          type="button"
+          onClick={() => setActiveTab('posts')}
+          className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
+            activeTab === 'posts'
+              ? 'bg-sky-600 text-white shadow-xs dark:bg-sky-500'
+              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#121826] dark:text-slate-300'
+          }`}
+        >
+          {t('social.posts')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('albums')}
+          className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
+            activeTab === 'albums'
+              ? 'bg-sky-600 text-white shadow-xs dark:bg-sky-500'
+              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#121826] dark:text-slate-300'
+          }`}
+        >
+          {t('profile.tab_albums')}
+        </button>
+      </div>
 
-      {postsQuery.isLoading ? (
+      {activeTab === 'albums' ? (
+        <AlbumsSection userId={profile.id} isOwner={isSelf} />
+      ) : postsQuery.isLoading ? (
         <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500">
           <Spinner className="text-sky-600 dark:text-sky-400" /> {t('social.loading')}
         </div>

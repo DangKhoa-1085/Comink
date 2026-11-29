@@ -126,12 +126,16 @@ public class MessageService : IMessageService
             assetById = ownedAssets.ToDictionary(asset => asset.Id);
         }
 
+        var attachmentTypes = mediaIds
+            .Select(mediaId => assetById[mediaId].ResourceType)
+            .ToList();
+
         var now = DateTimeOffset.UtcNow;
         var message = new Message
         {
             ConversationId = conversationId,
             SenderId = currentUserId,
-            Type = MessageRules.ResolveType(mediaIds.Count),
+            Type = MessageRules.ResolveType(attachmentTypes),
             Content = string.IsNullOrWhiteSpace(request.Content) ? null : request.Content.Trim(),
             ClientMessageId = request.ClientMessageId,
             ReplyToMessageId = request.ReplyToMessageId,
@@ -198,7 +202,12 @@ public class MessageService : IMessageService
                 asset.Url,
                 asset.ThumbnailUrl,
                 asset.Width,
-                asset.Height))
+                asset.Height,
+                asset.ResourceType.ToString(),
+                asset.MimeType,
+                asset.OriginalFilename,
+                asset.SizeBytes,
+                asset.DurationSeconds))
             .ToList();
 
         var dto = new MessageDto(
@@ -948,6 +957,122 @@ public class MessageService : IMessageService
             new PagedList<MessageDto>(items, nextCursor, hasMore));
     }
 
+    /// <inheritdoc />
+    public async Task<OperationResult<PagedList<ConversationMediaItemDto>>> GetMediaAsync(
+        Guid currentUserId,
+        Guid conversationId,
+        string? cursor,
+        int limit,
+        string? resourceType = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!await IsMemberAsync(currentUserId, conversationId, cancellationToken))
+        {
+            return OperationResult<PagedList<ConversationMediaItemDto>>.Failure(ErrorCodes.ConversationNotFound);
+        }
+
+        MediaResourceType? typeFilter = null;
+        if (!string.IsNullOrWhiteSpace(resourceType) &&
+            !string.Equals(resourceType, "All", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!Enum.TryParse<MediaResourceType>(resourceType, ignoreCase: true, out var parsedType))
+            {
+                return OperationResult<PagedList<ConversationMediaItemDto>>.Failure(ErrorCodes.ValidationFailed);
+            }
+
+            typeFilter = parsedType;
+        }
+
+        var pageSize = Math.Clamp(limit, 1, 50);
+        var query = _db.Messages
+            .AsNoTracking()
+            .Where(m => m.ConversationId == conversationId &&
+                        m.DeletedAt == null &&
+                        m.Attachments.Any(a =>
+                            a.Media.DeletedAt == null &&
+                            (!typeFilter.HasValue || a.Media.ResourceType == typeFilter.Value)));
+
+        if (!string.IsNullOrWhiteSpace(cursor))
+        {
+            var decoded = CursorCodec.TryDecode(cursor);
+            if (decoded is null)
+            {
+                return OperationResult<PagedList<ConversationMediaItemDto>>.Failure(ErrorCodes.MessageInvalidCursor);
+            }
+
+            var cursorCreatedAt = decoded.Value.CreatedAt;
+            var cursorId = decoded.Value.Id;
+            query = query.Where(m => m.CreatedAt < cursorCreatedAt ||
+                                     (m.CreatedAt == cursorCreatedAt && m.Id.CompareTo(cursorId) < 0));
+        }
+
+        var rows = await query
+            .OrderByDescending(m => m.CreatedAt)
+            .ThenByDescending(m => m.Id)
+            .Take(pageSize + 1)
+            .Select(m => new
+            {
+                m.Id,
+                m.SenderId,
+                SenderDisplayName = m.Sender.Profile != null
+                    ? m.Sender.Profile.DisplayName
+                    : (m.Sender.UserName ?? string.Empty),
+                m.CreatedAt,
+                Attachments = m.Attachments
+                    .Where(a => a.Media.DeletedAt == null &&
+                                (!typeFilter.HasValue || a.Media.ResourceType == typeFilter.Value))
+                    .OrderBy(a => a.SortOrder)
+                    .Select(a => new
+                    {
+                        a.MediaId,
+                        a.Media.Url,
+                        a.Media.ThumbnailUrl,
+                        a.Media.Width,
+                        a.Media.Height,
+                        a.Media.ResourceType,
+                        a.Media.MimeType,
+                        a.Media.OriginalFilename,
+                        a.Media.SizeBytes,
+                        a.Media.DurationSeconds,
+                    })
+                    .ToList()
+            })
+            .ToListAsync(cancellationToken);
+
+        var hasMore = rows.Count > pageSize;
+        var pageRows = hasMore ? rows.Take(pageSize).ToList() : rows;
+
+        var items = new List<ConversationMediaItemDto>();
+        foreach (var row in pageRows)
+        {
+            foreach (var attachment in row.Attachments)
+            {
+                items.Add(new ConversationMediaItemDto(
+                    attachment.MediaId,
+                    row.Id,
+                    row.SenderId,
+                    row.SenderDisplayName,
+                    attachment.Url,
+                    attachment.ThumbnailUrl,
+                    attachment.Width,
+                    attachment.Height,
+                    row.CreatedAt,
+                    attachment.ResourceType.ToString(),
+                    attachment.MimeType,
+                    attachment.OriginalFilename,
+                    attachment.SizeBytes,
+                    attachment.DurationSeconds));
+            }
+        }
+
+        var nextCursor = hasMore && pageRows.Count > 0
+            ? CursorCodec.Encode(pageRows[^1].CreatedAt, pageRows[^1].Id)
+            : null;
+
+        return OperationResult<PagedList<ConversationMediaItemDto>>.Success(
+            new PagedList<ConversationMediaItemDto>(items, nextCursor, hasMore));
+    }
+
     private Task<bool> IsMemberAsync(Guid currentUserId, Guid conversationId, CancellationToken cancellationToken) =>
         _db.ConversationMembers
             .AsNoTracking()
@@ -1047,8 +1172,14 @@ public class MessageService : IMessageService
         }
 
         var senderName = string.IsNullOrWhiteSpace(senderDisplayName) ? "Comink" : senderDisplayName!;
+        var fallbackLabel = dto.Type switch
+        {
+            "Video" => "Video",
+            "File" => "Tệp đính kèm",
+            _ => "Ảnh"
+        };
         var preview = string.IsNullOrWhiteSpace(dto.Content)
-            ? (dto.Attachments.Count > 0 ? "Ảnh" : "Tin nhắn mới")
+            ? (dto.Attachments.Count > 0 ? fallbackLabel : "Tin nhắn mới")
             : dto.Content!;
         var pushBody = $"{senderName}: {preview}";
         var pushData = new Dictionary<string, string>

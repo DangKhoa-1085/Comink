@@ -15,6 +15,8 @@ import type { AuthUser } from '../../api/types'
 import { useChatConnection } from '../../hooks/useChatConnection'
 import { useIncomingRequestIds } from '../../hooks/useIncomingRequestIds'
 import { IncomingCallModal } from '../calls/IncomingCallModal'
+import { ImageLightbox } from '../ui/ImageLightbox'
+import { MediaPreviewModal } from '../ui/MediaPreviewModal'
 import { cn } from '../../lib/utils'
 
 /** Khung chung của mọi trang: tự thích ứng giữa khách, ứng dụng đã đăng nhập và phòng gọi. */
@@ -43,6 +45,8 @@ export function AppLayout() {
           <p>Comink &bull; Đồ án chuyên ngành công nghệ phần mềm &bull; 2026</p>
         </footer>
         <ToastContainer />
+        <ImageLightbox />
+        <MediaPreviewModal />
       </div>
     )
   }
@@ -63,6 +67,8 @@ export function AppLayout() {
         </div>
         <IncomingCallModal />
         <ToastContainer />
+        <ImageLightbox />
+        <MediaPreviewModal />
       </div>
     )
   }
@@ -301,6 +307,8 @@ function AuthenticatedShell({
 
       <IncomingCallModal />
       <ToastContainer />
+      <ImageLightbox />
+      <MediaPreviewModal />
     </div>
   )
 }

@@ -21,4 +21,25 @@ public static class MessageRules
     /// <summary>Loại tin suy ra từ tệp đính kèm (CB chỉ có Text và Image; video/tệp là [NC]).</summary>
     public static Enums.MessageType ResolveType(int attachmentCount) =>
         attachmentCount > 0 ? Enums.MessageType.Image : Enums.MessageType.Text;
+
+    /// <summary>Loại tin suy ra từ danh sách loại tài nguyên của tệp đính kèm (hỗ trợ Video và File).</summary>
+    public static Enums.MessageType ResolveType(IReadOnlyCollection<Enums.MediaResourceType> attachmentTypes)
+    {
+        if (attachmentTypes.Count == 0)
+        {
+            return Enums.MessageType.Text;
+        }
+
+        if (attachmentTypes.Contains(Enums.MediaResourceType.Video))
+        {
+            return Enums.MessageType.Video;
+        }
+
+        if (attachmentTypes.Contains(Enums.MediaResourceType.File))
+        {
+            return Enums.MessageType.File;
+        }
+
+        return Enums.MessageType.Image;
+    }
 }

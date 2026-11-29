@@ -430,31 +430,47 @@ Quy tắc đã cài đặt:
 - Xóa bình luận gốc → các trả lời bị xóa mềm theo và `comment_count` giảm tương ứng; `GET /api/comments/{id}/replies` của bình luận đã xóa → `404 COMMENT_NOT_FOUND`.
 - Không xem được bài → `404 POST_NOT_FOUND` cho cả thích và bình luận.
 
-### 7.6. Media — ✅ đã cài đặt
+### 7.6. Media & Kho tệp cá nhân — ✅ đã cài đặt (gồm [NC] 3.4)
 
 | Method | Đường dẫn | Mục đích |
 |---|---|---|
 | `POST` | `/api/media/signature` | Lấy thông tin upload (Cloudinary: chữ ký HMAC; Local: endpoint backend) |
-| `POST` | `/api/media/local-upload?context=Post` | **Chỉ khi dev dùng đĩa cục bộ**: nhận tệp `multipart/form-data` (trường `file`) |
-| `POST` | `/api/media` | Đăng ký tài sản sau khi tải lên → `201` `MediaAssetDto` |
+| `POST` | `/api/media/local-upload?context=Post` | **Chỉ khi dev dùng đĩa cục bộ**: nhận tệp `multipart/form-data` (trường `file`, giới hạn body 270 MB) |
+| `POST` | `/api/media` | Đăng ký tài sản sau khi tải lên (`originalFilename`, `durationSeconds` tuỳ chọn) → `201` `MediaAssetDto` |
+| `GET` | `/api/media/me` | Kho tệp đã gửi của tôi: lọc `type` (`Image\|Video\|File`), `context`, `search` (theo tên tệp), phân trang con trỏ `cursor`, `limit` → `PagedList<MyMediaItemDto>` |
+| `GET` | `/api/media/me/usage` | Thống kê dung lượng đã dùng trên hạn mức `2 GB` (`TotalBytes`, `MaxBytes`, `ImageBytes`, `VideoBytes`, `FileBytes`, `TotalCount`) |
+| `DELETE` | `/api/media/{id}` | Xóa mềm tệp thuộc sở hữu người dùng (`deleted_at = now`), giải phóng dung lượng và gỡ khỏi album → `204` |
 
 `POST /api/media/signature` request: `{ "context": "Post", "resourceType": "Image" }` → trả
 `{ provider, uploadUrl, signature, apiKey, cloudName, timestamp, uploadPreset, folder }`.
 
 - `provider = "Cloudinary"`: `uploadUrl = https://api.cloudinary.com/v1_1/{cloud}/auto/upload`; client POST `multipart/form-data` với `file`, `api_key`, `timestamp`, `signature`, `folder` (và `upload_preset` nếu cấu hình).
-- `provider = "Local"` (dev, thiếu khoá Cloudinary): `uploadUrl = /api/media/local-upload?context=Post`; client POST `multipart/form-data` trường `file` kèm access token → trả `{ provider, providerPublicId, url, mimeType, sizeBytes }`.
+- `provider = "Local"` (dev, thiếu khoá Cloudinary): `uploadUrl = /api/media/local-upload?context=...`; client POST `multipart/form-data` trường `file` kèm access token → trả `{ provider, providerPublicId, url, mimeType, sizeBytes, thumbnailUrl, originalFilename, resourceType }`.
 
 Ràng buộc (kiểm tra ở **cả** client và server):
 
-| Loại | Giới hạn |
-|---|---|
-| Định dạng ảnh | `image/jpeg`, `image/png`, `image/webp` → sai: `400 MEDIA_UNSUPPORTED_TYPE` |
-| Dung lượng mỗi ảnh | ≤ 5 MB → sai: `400 MEDIA_TOO_LARGE` |
-| Số ảnh mỗi bài | ≤ 10 → sai: `400 POST_TOO_MANY_MEDIA` |
-| Ảnh trong bài | phải thuộc chính người đăng, `context = Post` → sai: `400 POST_MEDIA_NOT_OWNED` |
+| Loại | Định dạng & ngữ cảnh | Dung lượng |
+|---|---|---|
+| Ảnh (`Image`) | `image/jpeg`, `image/png`, `image/webp`, `image/gif` — mọi ngữ cảnh | ≤ **5 MB** (`400 MEDIA_TOO_LARGE`) |
+| Video (`Video`) | `video/mp4`, `video/webm`, `video/quicktime` — chỉ `Post`, `Message`, `Album` | ≤ **250 MB** (`400 MEDIA_TOO_LARGE`) |
+| Tài liệu (`File`) | `PDF`, `DOC/DOCX`, `XLS/XLSX`, `PPT/PPTX`, `TXT`, `ZIP` — **chỉ `Message`** (cấm đăng trên `Post`/`Album`) | ≤ **100 MB** (`400 MEDIA_TOO_LARGE`) |
+| Hạn mức người dùng | Tổng `SUM(size_bytes)` chưa xóa mềm của mỗi tài khoản | ≤ **2 GB** (`400 MEDIA_QUOTA_EXCEEDED`) |
+| Số media mỗi bài | ≤ 10 ảnh/video cho `Post` (`400 POST_TOO_MANY_MEDIA`) | |
 
-Đăng ký lại cùng `providerPublicId` của cùng người dùng → trả về bản đã có (idempotent).
+Đăng ký lại cùng `providerPublicId` của cùng người dùng → trả về bản đã có (idempotent, không cộng trùng quota).
 Tệp lưu cục bộ được phục vụ tại `/uploads/...` **chỉ khi** chạy dev không có khoá Cloudinary.
+
+### 7.6b. Album ảnh / video (`/api/albums` & `/api/users/{userId}/albums`) — ✅ đã cài đặt
+
+| Method | Đường dẫn | Mục đích |
+|---|---|---|
+| `GET` | `/api/users/{userId}/albums` | Danh sách album của người dùng (lọc theo quan hệ `Public` / `Friends` / `OnlyMe`) |
+| `GET` | `/api/albums/{id}` | Chi tiết album kèm danh sách ảnh/video (`404 ALBUM_NOT_FOUND` nếu không có quyền xem) |
+| `POST` | `/api/albums` | Tạo album mới (`title`, `description?`, `visibility?`) → `201` `AlbumSummaryDto` |
+| `PATCH` | `/api/albums/{id}` | Cập nhật tiêu đề, mô tả, quyền xem hoặc `coverMediaId` (chỉ chủ album) |
+| `DELETE` | `/api/albums/{id}` | Xóa album (chỉ chủ album) → `204` |
+| `POST` | `/api/albums/{id}/items` | Thêm ảnh/video (`mediaIds`) vào album; tự gán ảnh bìa nếu chưa có; cấm `File` → `400 ALBUM_ITEM_INVALID_TYPE` |
+| `DELETE` | `/api/albums/{id}/items/{mediaId}` | Gỡ một mục khỏi album (tự cập nhật lại cover nếu trùng) → `204` |
 
 ### 7.7. Mã lỗi mới
 
@@ -471,9 +487,12 @@ Tệp lưu cục bộ được phục vụ tại `/uploads/...` **chỉ khi** ch
 | `POST_MEDIA_NOT_OWNED` | 400 | Ảnh không thuộc người đăng *(7.4)* |
 | `COMMENT_NOT_FOUND` | 404 | Không tìm thấy bình luận *(7.5)* |
 | `COMMENT_REPLY_DEPTH_EXCEEDED` | 400 | Chỉ cho phép trả lời 1 cấp *(7.5)* |
-| `MEDIA_UNSUPPORTED_TYPE` | 400 | Định dạng tệp không hỗ trợ *(7.6)* |
-| `MEDIA_TOO_LARGE` | 400 | Tệp vượt dung lượng *(7.6)* |
+| `MEDIA_UNSUPPORTED_TYPE` | 400 | Định dạng tệp không hỗ trợ hoặc sai ngữ cảnh *(7.6)* |
+| `MEDIA_TOO_LARGE` | 400 | Tệp vượt dung lượng (Ảnh > 5 MB, Video > 250 MB, Tài liệu > 100 MB) *(7.6)* |
+| `MEDIA_QUOTA_EXCEEDED` | 400 | Vượt quá hạn mức lưu trữ 2 GB của tài khoản *(7.6)* |
 | `MEDIA_NOT_FOUND` | 404 | Không tìm thấy tài sản media *(7.6)* |
+| `ALBUM_NOT_FOUND` | 404 | Album không tồn tại hoặc không có quyền xem *(7.6b)* |
+| `ALBUM_ITEM_INVALID_TYPE` | 400 | Album chỉ chấp nhận ảnh và video *(7.6b)* |
 | `LOCKET_NOT_FOUND` | 404 | Locket không tồn tại hoặc không có quyền xem *(7.8)* |
 | `LOCKET_NOT_OWNED` | 403 | Không phải tác giả Locket *(7.8)* |
 | `LOCKET_EXPIRED` | 410 | Locket đã hết hạn 24 giờ *(7.8)* |
@@ -825,6 +844,16 @@ Tin gốc bị thu hồi **sau đó** vẫn trả `replyTo` với `isDeleted = t
 - **Xoá thành viên (`DELETE .../members/{userId}`):** chỉ nhóm trưởng (`Owner`) mới có quyền xoá thành viên khác (`403 FORBIDDEN` nếu không phải `Owner`); không thể tự xoá chính mình (`400 VALIDATION_FAILED`).
 - **Rời nhóm (`POST .../leave`):** thành viên tự đặt `left_at = now`. Nếu nhóm trưởng (`Owner`) rời khi nhóm vẫn còn người ở lại, quyền `Owner` tự chuyển cho thành viên còn lại vào sớm nhất.
 
+### 8.24. Ảnh, video và tài liệu đã gửi trong hội thoại
+
+`GET /api/conversations/{id}/media?type=&cursor=&limit=30`
+
+- Chỉ thành viên còn hiệu lực của hội thoại (`404 CONVERSATION_NOT_FOUND` nếu không phải thành viên).
+- Tham số tuỳ chọn `type`: `All` (mặc định), `Image`, `Video`, `File`.
+- Trả về `PagedList<ConversationMediaItemDto>` sắp mới nhất trước theo con trỏ tin nhắn `(created_at, id)`:
+  `{ mediaId, messageId, senderId, senderDisplayName, url, thumbnailUrl, width, height, createdAt, resourceType, mimeType, originalFilename, sizeBytes, durationSeconds }`.
+- Tự động bỏ qua tin nhắn đã thu hồi (`deleted_at IS NOT NULL`) hoặc tệp đã xóa mềm.
+
 ---
 
 ## 9. Gọi trực tuyến (Giai đoạn 4)
@@ -1047,3 +1076,5 @@ Tin gốc bị thu hồi **sau đó** vẫn trả `replyTo` với `isDeleted = t
 | 2026-11-26 | `NotificationDto` bổ sung 2 trường mở rộng tuỳ chọn `actorDisplayName` và `actorAvatarUrl` (từ `Actor.Profile`) để hiển thị avatar + tên người gửi trực tiếp trong hộp thư thông báo web/mobile; không đổi schema |
 | 2026-11-26 | `PATCH /api/users/me/profile` bổ sung `avatarUrl` và `coverUrl` tuỳ chọn để người dùng đổi/gỡ ảnh đại diện và ảnh bìa trên web/mobile |
 | 2026-11-28 | Bổ sung sự kiện SignalR `NotificationCreated` và `FriendshipChanged` (mục 10.4) trên `/hub/chat` để cập nhật thông báo và lời mời kết bạn theo thời gian thực không cần reload |
+| 2026-11-29 | Bổ sung `GET /api/conversations/{id}/media` (mục 8.24) trả danh sách hình ảnh đã gửi trong hội thoại (bỏ qua tin đã thu hồi) |
+| 2026-11-29 | **Mục 3.4 [NC] Hình ảnh & tệp:** hỗ trợ Video (≤ 250 MB) trên Bảng tin/Chat/Album, Tài liệu (≤ 100 MB) chỉ trong Chat, hạn mức 2 GB/người dùng; bổ sung `GET /api/media/me`, `GET /api/media/me/usage`, `DELETE /api/media/{id}`; lọc `?type=Image\|Video\|File` trên `/api/conversations/{id}/media`; bổ sung nhóm endpoint Album ảnh/video (`/api/albums`, `/api/users/{userId}/albums`) kèm migration `Social_AddAlbums` |

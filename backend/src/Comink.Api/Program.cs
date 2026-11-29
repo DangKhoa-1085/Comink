@@ -343,6 +343,7 @@ try
     app.MapPostEndpoints();
     app.MapCommentEndpoints();
     app.MapMediaEndpoints();
+    app.MapAlbumEndpoints();
     app.MapLocketEndpoints();
     app.MapMessagingEndpoints();
     app.MapCallEndpoints();

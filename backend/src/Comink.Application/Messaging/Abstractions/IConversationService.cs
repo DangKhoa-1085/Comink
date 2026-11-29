@@ -211,6 +211,18 @@ public interface IMessageService
         string? after,
         int limit,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Danh sách ảnh, video hoặc tệp đã gửi trong hội thoại (mới nhất trước, phân trang theo con trỏ tin nhắn).
+    /// Bỏ qua tin nhắn đã thu hồi và tệp đã xóa mềm; người ngoài hội thoại nhận <c>CONVERSATION_NOT_FOUND</c>.
+    /// </summary>
+    Task<OperationResult<PagedList<ConversationMediaItemDto>>> GetMediaAsync(
+        Guid currentUserId,
+        Guid conversationId,
+        string? cursor,
+        int limit,
+        string? resourceType = null,
+        CancellationToken cancellationToken = default);
 }
 
 /// <summary>Kết quả gửi tin: có phải bản ghi mới hay trả lại tin đã tồn tại.</summary>

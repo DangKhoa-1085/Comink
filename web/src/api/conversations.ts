@@ -26,6 +26,29 @@ export interface MessageAttachment {
   thumbnailUrl: string | null
   width: number | null
   height: number | null
+  resourceType?: 'Image' | 'Video' | 'File'
+  mimeType?: string | null
+  originalFilename?: string | null
+  sizeBytes?: number
+  durationSeconds?: number | null
+}
+
+/** Một phương tiện hoặc tài liệu đã gửi trong hội thoại. */
+export interface ConversationMediaItem {
+  mediaId: string
+  messageId: string
+  senderId: string
+  senderDisplayName: string
+  url: string
+  thumbnailUrl: string | null
+  width: number | null
+  height: number | null
+  createdAt: string
+  resourceType?: 'Image' | 'Video' | 'File'
+  mimeType?: string | null
+  originalFilename?: string | null
+  sizeBytes?: number
+  durationSeconds?: number | null
 }
 
 /** Ảnh chụp tin được phản hồi (NC Ưu tiên 2). */
@@ -218,6 +241,24 @@ export const conversationsApi = {
 
     const { data } = await http.get<PagedResult<ChatMessage>>(
       `/api/conversations/${conversationId}/messages`,
+      { params },
+    )
+    return data
+  },
+
+  /** Danh sách ảnh, video hoặc tài liệu đã gửi trong hội thoại (mới nhất trước). */
+  async media(
+    conversationId: string,
+    cursor?: string | null,
+    limit = 24,
+    type?: 'All' | 'Image' | 'Video' | 'File',
+  ): Promise<PagedResult<ConversationMediaItem>> {
+    const params: Record<string, string | number> = { limit }
+    if (cursor) params.cursor = cursor
+    if (type && type !== 'All') params.type = type
+
+    const { data } = await http.get<PagedResult<ConversationMediaItem>>(
+      `/api/conversations/${conversationId}/media`,
       { params },
     )
     return data

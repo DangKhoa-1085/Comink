@@ -2,14 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Globe2, Lock, MessageCircle, MoreHorizontal, Pencil, Repeat2, Share2, ThumbsUp, Trash2, Users } from 'lucide-react'
+import { Download, Globe2, Lock, MessageCircle, MoreHorizontal, Pencil, Play, Repeat2, Share2, ThumbsUp, Trash2, Users } from 'lucide-react'
 import { commentsApi } from '../../api/comments'
 import { postsApi } from '../../api/posts'
-import type { Comment, Post, Visibility } from '../../api/types'
+import type { Comment, MediaItem, Post, Visibility } from '../../api/types'
 import { Button } from '../ui/Button'
 import { Alert, Spinner } from '../ui/Feedback'
 import { Avatar } from './Avatar'
+import { ImageZoomBadge } from '../ui/ImageLightbox'
 import { timeAgo } from '../../lib/format'
+import { formatDuration, formatFileSize, triggerFileDownload } from '../../lib/mediaValidation'
+import { imageViewer } from '../../stores/imageViewerStore'
+import { mediaPreview } from '../../stores/mediaPreviewStore'
 import { toast } from '../../stores/toastStore'
 import { ApiError } from '../../lib/http'
 import { translateErrorCode } from '../../lib/errorMessages'
@@ -222,28 +226,12 @@ export function PostCard({ post, onChange }: { post: Post; onChange: () => void 
       )}
 
       {post.media.length > 0 && (
-        <div
-          className={
-            post.media.length === 1
-              ? 'mb-3'
-              : post.media.length === 2
-                ? 'mb-3 grid grid-cols-2 gap-2'
-                : 'mb-3 grid grid-cols-3 gap-2'
-          }
-        >
-          {post.media.map((item) => (
-            <img
-              key={item.id}
-              src={item.thumbnailUrl ?? item.url}
-              alt=""
-              className={
-                post.media.length === 1
-                  ? 'max-h-96 w-full rounded-xl object-cover'
-                  : 'h-32 w-full rounded-lg object-cover'
-              }
-            />
-          ))}
-        </div>
+        <PostMediaGrid
+          media={post.media}
+          caption={post.content}
+          authorName={post.author.displayName}
+          createdAt={post.createdAt}
+        />
       )}
 
       {post.sharedPost && (
@@ -260,11 +248,15 @@ export function PostCard({ post, onChange }: { post: Post; onChange: () => void 
             </p>
           )}
           {post.sharedPost.media.length > 0 && (
-            <img
-              src={post.sharedPost.media[0]?.thumbnailUrl ?? post.sharedPost.media[0]?.url}
-              alt=""
-              className="mt-2 max-h-64 w-full rounded-lg object-cover"
-            />
+            <div className="mt-2">
+              <PostMediaGrid
+                media={post.sharedPost.media}
+                caption={post.sharedPost.content}
+                authorName={post.sharedPost.author.displayName}
+                createdAt={post.sharedPost.createdAt}
+                compact
+              />
+            </div>
           )}
         </div>
       )}
@@ -479,5 +471,147 @@ function CommentItem({
         </div>
       </div>
     </li>
+  )
+}
+
+function PostMediaGrid({
+  media,
+  caption,
+  authorName,
+  createdAt,
+  compact = false,
+}: {
+  media: MediaItem[]
+  caption: string | null
+  authorName: string
+  createdAt: string
+  compact?: boolean
+}) {
+  const { t } = useTranslation()
+  const imageOnly = media.filter((m) => m.resourceType !== 'Video' && m.resourceType !== 'File')
+  const galleryItems = imageOnly.map((m) => ({
+    url: m.url,
+    caption,
+    senderName: authorName,
+    createdAt,
+  }))
+
+  return (
+    <div
+      className={
+        media.length === 1
+          ? compact
+            ? ''
+            : 'mb-3'
+          : media.length === 2
+            ? `${compact ? '' : 'mb-3 '}grid grid-cols-2 gap-2`
+            : `${compact ? '' : 'mb-3 '}grid grid-cols-3 gap-2`
+      }
+    >
+      {media.map((item) => {
+        if (item.resourceType === 'Video') {
+          const duration = formatDuration(item.durationSeconds)
+          const sizeLabel = item.sizeBytes ? formatFileSize(item.sizeBytes) : null
+          const labelParts = [duration, sizeLabel].filter(Boolean).join(' · ')
+
+          return (
+            <div
+              key={item.id}
+              className="group relative overflow-hidden rounded-xl bg-slate-950"
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  mediaPreview.openPreview({
+                    kind: 'Video',
+                    url: item.url,
+                    filename: item.originalFilename,
+                    mimeType: item.mimeType,
+                    sizeBytes: item.sizeBytes,
+                    durationSeconds: item.durationSeconds,
+                    width: item.width,
+                    height: item.height,
+                    senderName: authorName,
+                    createdAt,
+                  })
+                }
+                aria-label={t('media.play_video')}
+                className="relative block w-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+              >
+                {item.thumbnailUrl ? (
+                  <img
+                    src={item.thumbnailUrl}
+                    alt=""
+                    className={
+                      media.length === 1
+                        ? compact
+                          ? 'max-h-64 w-full object-cover opacity-90'
+                          : 'max-h-96 w-full object-cover opacity-90'
+                        : 'h-32 w-full object-cover opacity-90'
+                    }
+                  />
+                ) : (
+                  <video
+                    src={item.url}
+                    muted
+                    preload="metadata"
+                    className={
+                      media.length === 1
+                        ? compact
+                          ? 'max-h-64 w-full object-cover opacity-90'
+                          : 'max-h-96 w-full object-cover opacity-90'
+                        : 'h-32 w-full object-cover opacity-90'
+                    }
+                  />
+                )}
+                <span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20 transition group-hover:bg-black/30">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-full bg-black/65 text-white shadow-lg backdrop-blur-xs transition group-hover:scale-105">
+                    <Play className="ml-0.5 h-5 w-5 fill-current" />
+                  </span>
+                </span>
+                {labelParts && (
+                  <span className="pointer-events-none absolute bottom-2 left-2 rounded-lg bg-black/70 px-2 py-0.5 text-[11px] font-semibold text-white">
+                    {labelParts}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => void triggerFileDownload(item.url, item.originalFilename ?? 'video.mp4')}
+                title={t('media.download')}
+                aria-label={t('media.download')}
+                className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white opacity-0 backdrop-blur-xs transition group-hover:opacity-100 hover:bg-sky-600 focus:opacity-100"
+              >
+                <Download className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          )
+        }
+
+        const imageIdx = imageOnly.findIndex((m) => m.id === item.id)
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => imageViewer.openGallery(galleryItems, Math.max(imageIdx, 0))}
+            aria-label={t('lightbox.open_image')}
+            className="group relative block w-full cursor-pointer overflow-hidden rounded-xl transition focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+          >
+            <img
+              src={item.thumbnailUrl ?? item.url}
+              alt=""
+              className={
+                media.length === 1
+                  ? compact
+                    ? 'max-h-64 w-full rounded-lg object-cover transition-transform duration-200 group-hover:scale-[1.03]'
+                    : 'max-h-96 w-full rounded-xl object-cover transition-transform duration-200 group-hover:scale-[1.03]'
+                  : 'h-32 w-full rounded-lg object-cover transition-transform duration-200 group-hover:scale-[1.03]'
+              }
+            />
+            <ImageZoomBadge position="top-right" size={media.length === 1 ? 'md' : 'sm'} />
+          </button>
+        )
+      })}
+    </div>
   )
 }

@@ -171,4 +171,60 @@ public class MediaServiceTests : IntegrationTestBase
         Assert.False(result.Succeeded);
         Assert.Equal(ErrorCodes.PostMediaNotOwned, result.ErrorCode);
     }
+
+    [Fact]
+    public async Task Register_SupportsVideoAndDocumentInMessage_AndRejectsDocumentOnPost()
+    {
+        var (db, owner) = await CreateOwnerAsync();
+        var media = new MediaService(db, CreateLocalStorage(Path.GetTempPath()));
+
+        var video = await media.RegisterAsync(owner.Id, new RegisterMediaRequest(
+            "vid1", "/uploads/post/vid1.mp4", null, "video/mp4", 12 * 1024 * 1024, 1920, 1080, "Post", "clip.mp4", 18.5m));
+        Assert.True(video.Succeeded);
+        Assert.Equal("Video", video.Value!.ResourceType);
+
+        var postDocRejected = await media.RegisterAsync(owner.Id, new RegisterMediaRequest(
+            "doc-post", "/uploads/post/doc.pdf", null, "application/pdf", 1024, null, null, "Post", "doc.pdf"));
+        Assert.False(postDocRejected.Succeeded);
+        Assert.Equal(ErrorCodes.MediaUnsupportedType, postDocRejected.ErrorCode);
+
+        var msgDoc = await media.RegisterAsync(owner.Id, new RegisterMediaRequest(
+            "doc-msg", "/uploads/message/doc.pdf", null, "application/pdf", 4096, null, null, "Message", "BaoCao.pdf"));
+        Assert.True(msgDoc.Succeeded);
+        Assert.Equal("File", msgDoc.Value!.ResourceType);
+        Assert.Equal("BaoCao.pdf", msgDoc.Value.OriginalFilename);
+    }
+
+    [Fact]
+    public async Task MediaManager_TracksUsageFiltersAndSoftDelete()
+    {
+        var (db, owner) = await CreateOwnerAsync();
+        var media = new MediaService(db, CreateLocalStorage(Path.GetTempPath()));
+
+        var img = await media.RegisterAsync(owner.Id, new RegisterMediaRequest(
+            "m1", "/uploads/message/a.png", null, "image/png", 1500, 100, 100, "Message", "anh.png"));
+        var doc = await media.RegisterAsync(owner.Id, new RegisterMediaRequest(
+            "m2", "/uploads/message/b.pdf", null, "application/pdf", 2500, null, null, "Message", "BaoCao.pdf"));
+        Assert.True(img.Succeeded);
+        Assert.True(doc.Succeeded);
+
+        var usage = await media.GetUsageAsync(owner.Id);
+        Assert.True(usage.Succeeded);
+        Assert.Equal(4000, usage.Value!.TotalBytes);
+        Assert.Equal(1500, usage.Value.ImageBytes);
+        Assert.Equal(2500, usage.Value.FileBytes);
+        Assert.Equal(2, usage.Value.TotalCount);
+
+        var filtered = await media.GetMyMediaAsync(owner.Id, "File", null, "BaoCao", null, 20);
+        Assert.True(filtered.Succeeded);
+        var onlyDoc = Assert.Single(filtered.Value!.Items);
+        Assert.Equal(doc.Value!.Id, onlyDoc.Id);
+
+        var deleted = await media.DeleteAsync(owner.Id, doc.Value.Id);
+        Assert.True(deleted.Succeeded);
+
+        var usageAfter = await media.GetUsageAsync(owner.Id);
+        Assert.Equal(1500, usageAfter.Value!.TotalBytes);
+        Assert.Equal(1, usageAfter.Value.TotalCount);
+    }
 }

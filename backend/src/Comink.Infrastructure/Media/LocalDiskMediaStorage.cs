@@ -65,12 +65,24 @@ public class LocalDiskMediaStorage : IMediaStorage
         var extension = Path.GetExtension(fileName);
         if (string.IsNullOrWhiteSpace(extension) || extension.Length > 10)
         {
-            extension = contentType switch
+            extension = contentType.ToLowerInvariant() switch
             {
                 "image/png" => ".png",
                 "image/webp" => ".webp",
                 "image/gif" => ".gif",
-                _ => ".jpg"
+                "video/mp4" => ".mp4",
+                "video/webm" => ".webm",
+                "video/quicktime" => ".mov",
+                "application/pdf" => ".pdf",
+                "application/msword" => ".doc",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => ".docx",
+                "application/vnd.ms-excel" => ".xls",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => ".xlsx",
+                "application/vnd.ms-powerpoint" => ".ppt",
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation" => ".pptx",
+                "text/plain" => ".txt",
+                "application/zip" or "application/x-zip-compressed" => ".zip",
+                _ => ".bin"
             };
         }
 
@@ -85,12 +97,15 @@ public class LocalDiskMediaStorage : IMediaStorage
         }
 
         var url = $"{_options.PublicBaseUrl.TrimEnd('/')}/{context.ToLowerInvariant()}/{publicId}{extension.ToLowerInvariant()}";
+        var thumbnailUrl = contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+            ? url
+            : null;
 
         return new StoredMedia(
             Provider: "Local",
             ProviderPublicId: publicId,
             Url: url,
-            ThumbnailUrl: url,
+            ThumbnailUrl: thumbnailUrl,
             MimeType: contentType,
             SizeBytes: sizeBytes);
     }

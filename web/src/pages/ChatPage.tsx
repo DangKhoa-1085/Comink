@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -6,11 +6,15 @@ import {
   ArrowLeft,
   Bell,
   BellOff,
+  FileText,
+  Film,
   ImagePlus,
+  Images,
   Loader2,
   Pencil,
   Phone,
   Pin,
+  Play,
   Reply,
   Search,
   Send,
@@ -28,8 +32,10 @@ import {
   type MuteDuration,
 } from '../api/conversations'
 import { mediaApi } from '../api/media'
+import type { MediaResourceType } from '../api/types'
 import { Avatar } from '../components/social/Avatar'
 import { ConversationListPanel } from '../components/chat/ConversationListPanel'
+import { ConversationMediaPanel } from '../components/chat/ConversationMediaPanel'
 import { ForwardDialog } from '../components/chat/ForwardDialog'
 import { GroupInfoModal } from '../components/chat/GroupInfoModal'
 import { MessageBubble } from '../components/chat/MessageBubble'
@@ -38,18 +44,35 @@ import { PinnedPanel } from '../components/chat/PinnedPanel'
 import { PresenceDot } from '../components/chat/PresenceDot'
 import { Button } from '../components/ui/Button'
 import { Alert, Spinner } from '../components/ui/Feedback'
+import { imageViewer, type ViewerImageItem } from '../stores/imageViewerStore'
 import { toast } from '../stores/toastStore'
 import { ApiError } from '../lib/http'
 import { translateErrorCode } from '../lib/errorMessages'
 import { timeAgo } from '../lib/format'
+import {
+  ACCEPT_FILE,
+  ACCEPT_IMAGE,
+  ACCEPT_VIDEO,
+  formatFileSize,
+  getFileBadge,
+  validateMediaFile,
+} from '../lib/mediaValidation'
 import { appendMessageToCache, removeOptimisticMessageFromCache, replaceMessageInCache } from '../lib/messageCache'
 import { sendTyping } from '../lib/chatConnection'
 import { generateUuid } from '../lib/uuid'
 import { useAuthStore } from '../stores/authStore'
 import { EMPTY_TYPING_IDS, useTypingStore } from '../stores/typingStore'
 
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024
-const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+interface PendingAttachment {
+  id: string
+  url: string
+  thumbnailUrl: string | null
+  resourceType: MediaResourceType
+  mimeType: string
+  originalFilename: string | null
+  sizeBytes: number
+  durationSeconds: number | null
+}
 
 /** Các lựa chọn tắt thông báo — khoá phải khớp `MuteRules` ở backend. */
 const MUTE_OPTIONS: { duration: MuteDuration; label: string }[] = [
@@ -109,7 +132,7 @@ function ChatPageView() {
   })
 
   const [draft, setDraft] = useState('')
-  const [pendingImage, setPendingImage] = useState<{ id: string; url: string } | null>(null)
+  const [pendingAttachment, setPendingAttachment] = useState<PendingAttachment | null>(null)
   const [uploading, setUploading] = useState(false)
   // NC Ưu tiên 2: đang trả lời tin nào / đang sửa tin nào / tin đang được làm nổi bật khi nhảy tới.
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null)
@@ -117,6 +140,7 @@ function ChatPageView() {
   const [highlightedId, setHighlightedId] = useState<string | null>(null)
   // NC Ưu tiên 2 — Đợt B: panel ghim, tìm kiếm, chuyển tiếp, tắt thông báo, chế độ ngữ cảnh.
   const [pinnedOpen, setPinnedOpen] = useState(false)
+  const [mediaOpen, setMediaOpen] = useState(false)
   const [muteOpen, setMuteOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [groupInfoOpen, setGroupInfoOpen] = useState(false)
@@ -124,9 +148,17 @@ function ChatPageView() {
   const [searchTerm, setSearchTerm] = useState('')
   const [forwarding, setForwarding] = useState<ChatMessage | null>(null)
   const [context, setContext] = useState<{ targetId: string; data: MessageContext } | null>(null)
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const imageInputRef = useRef<HTMLInputElement | null>(null)
+  const videoInputRef = useRef<HTMLInputElement | null>(null)
+  const documentInputRef = useRef<HTMLInputElement | null>(null)
   const draftInputRef = useRef<HTMLInputElement | null>(null)
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null)
+  const messageListRef = useRef<HTMLUListElement | null>(null)
   const bottomRef = useRef<HTMLDivElement | null>(null)
+  const initialScrolledRef = useRef(false)
+  const prevLastMessageIdRef = useRef<string | undefined>(undefined)
+  const isNearBottomRef = useRef(true)
+  const isFetchingOlderRef = useRef(false)
 
   const conversationQuery = useQuery({
     queryKey: ['conversation', conversationId],
@@ -213,15 +245,65 @@ function ChatPageView() {
     .slice()
     .reverse()
 
-  // Chỉ tự cuộn xuống khi có tin MỚI NHẤT thay đổi. Nếu cuộn theo độ dài mảng thì lúc bấm
-  // "Tải tin cũ hơn" khung chat sẽ nhảy xuống cuối, mất chỗ đang đọc.
+  // Chỉ tự cuộn xuống khi mới mở hội thoại (sau khi đã render xong danh sách) hoặc khi có tin MỚI NHẤT thay đổi.
+  // Không cuộn khi tải tin cũ hơn ("Tải tin cũ hơn") hoặc khi đang xem ngữ cảnh tìm kiếm (?focus=...).
   const lastMessageId = messages[messages.length - 1]?.id
+  const hasConversationReady = !conversationQuery.isLoading && Boolean(conversationQuery.data)
+  const isContextMode = Boolean(context) || Boolean(searchParams.get('focus'))
 
-  useEffect(() => {
-    if (lastMessageId) {
+  const scrollToBottom = useCallback(() => {
+    const container = scrollContainerRef.current
+    if (container) {
+      container.scrollTop = container.scrollHeight
+    } else {
       bottomRef.current?.scrollIntoView({ block: 'end' })
     }
-  }, [lastMessageId])
+  }, [])
+
+  useEffect(() => {
+    isFetchingOlderRef.current = messagesQuery.isFetchingNextPage
+  }, [messagesQuery.isFetchingNextPage])
+
+  useLayoutEffect(() => {
+    if (!hasConversationReady || !lastMessageId || isContextMode) {
+      return
+    }
+
+    const isInitial = !initialScrolledRef.current
+    const hasNewLatest = prevLastMessageIdRef.current !== lastMessageId
+    prevLastMessageIdRef.current = lastMessageId
+
+    if (!isInitial && !hasNewLatest) {
+      return
+    }
+
+    initialScrolledRef.current = true
+    isNearBottomRef.current = true
+    scrollToBottom()
+    const frame = window.requestAnimationFrame(scrollToBottom)
+    return () => window.cancelAnimationFrame(frame)
+  }, [hasConversationReady, isContextMode, lastMessageId, scrollToBottom])
+
+  // Khi ảnh Cloudinary vừa tải xong làm danh sách dài ra, giữ khung chat bám đáy nếu người dùng đang ở cuối.
+  useEffect(() => {
+    const listEl = messageListRef.current
+    if (!hasConversationReady || isContextMode || !listEl || typeof ResizeObserver === 'undefined') {
+      return
+    }
+
+    const observer = new ResizeObserver(() => {
+      if (isNearBottomRef.current && !isFetchingOlderRef.current) {
+        scrollToBottom()
+      }
+    })
+    observer.observe(listEl)
+    return () => observer.disconnect()
+  }, [hasConversationReady, isContextMode, lastMessageId, scrollToBottom])
+
+  const handleScrollContainer = (event: React.UIEvent<HTMLDivElement>) => {
+    const el = event.currentTarget
+    isNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120
+  }
 
   // --- NC GĐ 7: "đang nhập" ---
   // ⚠️ Selector phải trả về CÙNG một tham chiếu khi không có ai gõ. Viết `?? []` ở đây
@@ -339,7 +421,7 @@ function ChatPageView() {
       clientMessageId: string
       content: string
       mediaIds: string[]
-      imageUrl?: string | null
+      attachment?: PendingAttachment | null
       replySnapshot?: ChatMessage | null
     }) =>
       conversationsApi.send(conversationId!, {
@@ -351,12 +433,12 @@ function ChatPageView() {
       }),
     onMutate: (variables) => {
       const prevDraft = draft
-      const prevImage = pendingImage
+      const prevAttachment = pendingAttachment
       const prevReply = replyTo
 
       // Xoá ô nhập và hiện tin tạm ngay lập tức (Optimistic UI) để người dùng nhắn tiếp không phải chờ.
       setDraft('')
-      setPendingImage(null)
+      setPendingAttachment(null)
       setReplyTo(null)
 
       const replyMember = variables.replySnapshot
@@ -367,25 +449,26 @@ function ChatPageView() {
         id: `optimistic-${variables.clientMessageId}`,
         conversationId: conversationId!,
         senderId: me?.id ?? '',
-        type:
-          variables.mediaIds.length > 0
-            ? variables.content.length > 0
-              ? 'Mixed'
-              : 'Image'
-            : 'Text',
+        type: variables.attachment
+          ? variables.attachment.resourceType
+          : 'Text',
         content: variables.content.length > 0 ? variables.content : null,
-        attachments:
-          variables.mediaIds.length > 0 && variables.imageUrl
-            ? [
-                {
-                  mediaId: variables.mediaIds[0],
-                  url: variables.imageUrl,
-                  thumbnailUrl: variables.imageUrl,
-                  width: null,
-                  height: null,
-                },
-              ]
-            : [],
+        attachments: variables.attachment
+          ? [
+              {
+                mediaId: variables.attachment.id,
+                url: variables.attachment.url,
+                thumbnailUrl: variables.attachment.thumbnailUrl,
+                width: null,
+                height: null,
+                resourceType: variables.attachment.resourceType,
+                mimeType: variables.attachment.mimeType,
+                originalFilename: variables.attachment.originalFilename,
+                sizeBytes: variables.attachment.sizeBytes,
+                durationSeconds: variables.attachment.durationSeconds,
+              },
+            ]
+          : [],
         clientMessageId: variables.clientMessageId,
         createdAt: new Date().toISOString(),
         replyTo: variables.replySnapshot
@@ -406,12 +489,15 @@ function ChatPageView() {
       }
 
       appendMessageToCache(queryClient, optimisticMessage)
-      return { prevDraft, prevImage, prevReply }
+      return { prevDraft, prevAttachment, prevReply }
     },
     onSuccess: (message) => {
       // Thay thế tin tạm bằng dữ liệu chuẩn từ server (bỏ refetch lại cả trang messages).
       appendMessageToCache(queryClient, message)
       queryClient.invalidateQueries({ queryKey: ['conversations'] })
+      if (message.attachments.length > 0) {
+        queryClient.invalidateQueries({ queryKey: ['conversation-media', conversationId] })
+      }
     },
     onError: (error, variables, context) => {
       if (conversationId) {
@@ -419,7 +505,7 @@ function ChatPageView() {
       }
       if (context) {
         setDraft((current) => (current.length === 0 ? context.prevDraft : current))
-        setPendingImage((current) => current ?? context.prevImage)
+        setPendingAttachment((current) => current ?? context.prevAttachment)
         setReplyTo((current) => current ?? context.prevReply)
       }
       const code = error instanceof ApiError ? error.code : 'INTERNAL_ERROR'
@@ -434,6 +520,7 @@ function ChatPageView() {
     onSuccess: (updated) => {
       replaceMessageInCache(queryClient, updated)
       queryClient.invalidateQueries({ queryKey: ['conversations'] })
+      queryClient.invalidateQueries({ queryKey: ['conversation-media', conversationId] })
       setDraft('')
       setEditing(null)
     },
@@ -445,6 +532,7 @@ function ChatPageView() {
     onSuccess: (updated) => {
       replaceMessageInCache(queryClient, updated)
       queryClient.invalidateQueries({ queryKey: ['conversations'] })
+      queryClient.invalidateQueries({ queryKey: ['conversation-media', conversationId] })
       // Huỷ trạng thái soạn thảo nếu đang trả lời/sửa chính tin vừa thu hồi.
       if (replyTo?.id === updated.id) {
         setReplyTo(null)
@@ -472,41 +560,57 @@ function ChatPageView() {
     onError: showError,
   })
 
-  const handleImage = async (files: FileList | null) => {
+  const handleAttachment = async (files: FileList | null, kind: MediaResourceType) => {
     const file = files?.[0]
     if (!file) {
       return
     }
 
-    if (!ALLOWED_TYPES.includes(file.type)) {
-      toast.error(t('social.bad_type'))
-      return
-    }
-    if (file.size > MAX_IMAGE_BYTES) {
-      toast.error(t('social.too_large_image'))
+    const validation = validateMediaFile(file, [kind])
+    if (!validation.ok) {
+      toast.error(t(validation.errorKey))
       return
     }
 
     setUploading(true)
     try {
-      const signature = await mediaApi.getSignature('Message')
+      const signature = await mediaApi.getSignature('Message', kind)
       const uploaded = await mediaApi.upload(signature, file)
       const asset = await mediaApi.register({
         providerPublicId: uploaded.providerPublicId,
         url: uploaded.url,
-        thumbnailUrl: uploaded.url,
+        thumbnailUrl: uploaded.thumbnailUrl ?? (kind === 'Image' ? uploaded.url : null),
         mimeType: uploaded.mimeType,
         sizeBytes: uploaded.sizeBytes,
+        width: uploaded.width ?? null,
+        height: uploaded.height ?? null,
         context: 'Message',
+        originalFilename: uploaded.originalFilename ?? file.name,
+        durationSeconds: uploaded.durationSeconds ?? null,
       })
-      setPendingImage({ id: asset.id, url: asset.url })
+      setPendingAttachment({
+        id: asset.id,
+        url: asset.url,
+        thumbnailUrl: asset.thumbnailUrl,
+        resourceType: kind,
+        mimeType: uploaded.mimeType,
+        originalFilename: asset.originalFilename ?? file.name,
+        sizeBytes: asset.sizeBytes ?? uploaded.sizeBytes,
+        durationSeconds: asset.durationSeconds ?? uploaded.durationSeconds ?? null,
+      })
     } catch (error) {
       const code = error instanceof ApiError ? error.code : 'INTERNAL_ERROR'
       toast.error(translateErrorCode(t, code))
     } finally {
       setUploading(false)
-      if (fileInputRef.current) {
-        fileInputRef.current.value = ''
+      if (kind === 'Image' && imageInputRef.current) {
+        imageInputRef.current.value = ''
+      }
+      if (kind === 'Video' && videoInputRef.current) {
+        videoInputRef.current.value = ''
+      }
+      if (kind === 'File' && documentInputRef.current) {
+        documentInputRef.current.value = ''
       }
     }
   }
@@ -588,7 +692,7 @@ function ChatPageView() {
 
   const submit = () => {
     const content = draft.trim()
-    const mediaIds = pendingImage ? [pendingImage.id] : []
+    const mediaIds = pendingAttachment ? [pendingAttachment.id] : []
 
     if (content.length === 0 && mediaIds.length === 0) {
       return
@@ -607,7 +711,7 @@ function ChatPageView() {
       clientMessageId: generateUuid(),
       content,
       mediaIds,
-      imageUrl: pendingImage?.url ?? null,
+      attachment: pendingAttachment,
       replySnapshot: replyTo,
     })
   }
@@ -715,6 +819,48 @@ function ChatPageView() {
       ? `${t('chat.seen_by')} ${groupSeenNames.join(', ')}`
       : undefined
 
+  const visibleImageItems: (ViewerImageItem & { mediaId: string })[] = visibleMessages
+    .filter((message) => message.deletedAt === null && message.attachments.length > 0)
+    .flatMap((message) => {
+      const sender = conversation.members.find((member) => member.userId === message.senderId)
+      const name = sender?.displayName || sender?.userName || ''
+      return message.attachments
+        .filter((attachment) => attachment.resourceType !== 'Video' && attachment.resourceType !== 'File')
+        .map((attachment) => ({
+          mediaId: attachment.mediaId,
+          url: attachment.url,
+          caption: message.content,
+          senderName: name,
+          createdAt: message.createdAt,
+          messageId: message.id,
+        }))
+    })
+
+  const openChatImage = (mediaId: string, fallbackUrl: string, fallbackMessage: ChatMessage) => {
+    const startIndex = visibleImageItems.findIndex(
+      (item) => item.mediaId === mediaId && item.messageId === fallbackMessage.id,
+    )
+    if (startIndex >= 0) {
+      imageViewer.openGallery(visibleImageItems, startIndex, (targetId) => {
+        void jumpToMessage(targetId)
+      })
+      return
+    }
+    const sender = conversation.members.find((member) => member.userId === fallbackMessage.senderId)
+    imageViewer.openImage(
+      {
+        url: fallbackUrl,
+        caption: fallbackMessage.content,
+        senderName: sender?.displayName || sender?.userName || '',
+        createdAt: fallbackMessage.createdAt,
+        messageId: fallbackMessage.id,
+      },
+      (targetId) => {
+        void jumpToMessage(targetId)
+      },
+    )
+  }
+
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-[#F7F8FC] dark:bg-[#0B0F1A]">
       <header className="flex h-16 shrink-0 items-center gap-3 border-b border-slate-200/80 bg-white/85 px-4 backdrop-blur-md dark:border-slate-800 dark:bg-[#121826]/85">
@@ -801,11 +947,14 @@ function ChatPageView() {
             <Video className="h-4 w-4" />
           </Button>
 
-          {/* NC Ưu tiên 2: ghim, tìm kiếm trong hội thoại, tắt thông báo. */}
+          {/* NC Ưu tiên 2: ghim, ảnh đã gửi, tìm kiếm trong hội thoại, tắt thông báo. */}
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => setPinnedOpen((open) => !open)}
+            onClick={() => {
+              setMediaOpen(false)
+              setPinnedOpen((open) => !open)
+            }}
             title={t('chat.pinned')}
             aria-label={t('chat.pinned')}
             aria-expanded={pinnedOpen}
@@ -817,6 +966,20 @@ function ChatPageView() {
                 {pinnedMessages.length}
               </span>
             )}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setPinnedOpen(false)
+              setMediaOpen((open) => !open)
+            }}
+            title={t('chat.shared_media')}
+            aria-label={t('chat.shared_media')}
+            aria-expanded={mediaOpen}
+            className={mediaOpen ? 'bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300' : undefined}
+          >
+            <Images className="h-4 w-4" />
           </Button>
           <Button
             variant="ghost"
@@ -883,7 +1046,19 @@ function ChatPageView() {
         />
       )}
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+      {mediaOpen && conversationId && (
+        <ConversationMediaPanel
+          conversationId={conversationId}
+          onClose={() => setMediaOpen(false)}
+          onJumpToMessage={(messageId) => void jumpToMessage(messageId)}
+        />
+      )}
+
+      <div
+        ref={scrollContainerRef}
+        onScroll={handleScrollContainer}
+        className="min-h-0 flex-1 overflow-y-auto px-4 py-3"
+      >
         {messagesQuery.isLoading ? (
           <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500">
             <Spinner /> {t('social.loading')}
@@ -900,8 +1075,12 @@ function ChatPageView() {
                 <button
                   type="button"
                   onClick={() => {
+                    initialScrolledRef.current = false
                     setContext(null)
                     setSearchTerm('')
+                    if (searchParams.get('focus') && conversationId) {
+                      navigate(`/messages/${conversationId}`, { replace: true })
+                    }
                   }}
                   className="shrink-0 font-semibold underline"
                 >
@@ -923,7 +1102,7 @@ function ChatPageView() {
               )
             )}
 
-            <ul className="space-y-2">
+            <ul ref={messageListRef} className="space-y-2">
               {visibleMessages.map((message) => {
                 const mine = message.senderId === me?.id
                 // Trong nhóm, phải thấy tin này của ai (yêu cầu người dùng 2026-10-23).
@@ -953,6 +1132,7 @@ function ChatPageView() {
                     onPin={(target) => pinMutation.mutate({ messageId: target.id, pinned: false })}
                     onUnpin={(target) => pinMutation.mutate({ messageId: target.id, pinned: true })}
                     onForward={setForwarding}
+                    onOpenImage={(mediaId, url) => openChatImage(mediaId, url, message)}
                   />
                 )
               })}
@@ -976,7 +1156,12 @@ function ChatPageView() {
                     }`}
               </p>
               <p className="line-clamp-1 text-xs text-slate-500 dark:text-slate-400">
-                {(activeEditing ?? replyTo)?.content || t('chat.image_preview')}
+                {(activeEditing ?? replyTo)?.content ||
+                  ((activeEditing ?? replyTo)?.type === 'Video'
+                    ? t('chat.video_preview')
+                    : (activeEditing ?? replyTo)?.type === 'File'
+                      ? t('chat.file_preview')
+                      : t('chat.image_preview'))}
               </p>
             </div>
             <button
@@ -1001,13 +1186,50 @@ function ChatPageView() {
           {typingText}
         </p>
 
-        {pendingImage && !activeEditing && (
-          <div className="mb-2 flex items-center gap-2">
-            <img src={pendingImage.url} alt="" className="h-14 w-14 rounded-lg object-cover" />
+        {pendingAttachment && !activeEditing && (
+          <div className="mb-2 flex items-center gap-2.5">
+            {pendingAttachment.resourceType === 'Image' ? (
+              <img src={pendingAttachment.url} alt="" className="h-14 w-14 rounded-lg object-cover" />
+            ) : pendingAttachment.resourceType === 'Video' ? (
+              <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-700 dark:bg-[#1A2234]">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white">
+                  <Play className="ml-0.5 h-4 w-4 fill-current" />
+                </span>
+                <div className="min-w-0 max-w-[220px]">
+                  <p className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
+                    {pendingAttachment.originalFilename || t('media.video')}
+                  </p>
+                  <p className="text-[11px] text-slate-400">
+                    {formatFileSize(pendingAttachment.sizeBytes)}
+                  </p>
+                </div>
+              </div>
+            ) : (
+              (() => {
+                const badge = getFileBadge(pendingAttachment.originalFilename, pendingAttachment.mimeType)
+                return (
+                  <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 dark:border-slate-700 dark:bg-[#1A2234]">
+                    <span
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[10px] font-extrabold ${badge.badgeClass}`}
+                    >
+                      {badge.label}
+                    </span>
+                    <div className="min-w-0 max-w-[220px]">
+                      <p className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">
+                        {pendingAttachment.originalFilename || t('media.document')}
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        {formatFileSize(pendingAttachment.sizeBytes)}
+                      </p>
+                    </div>
+                  </div>
+                )
+              })()
+            )}
             <button
               type="button"
-              onClick={() => setPendingImage(null)}
-              className="rounded-full bg-slate-200 p-1 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
+              onClick={() => setPendingAttachment(null)}
+              className="rounded-full bg-slate-200 p-1 text-slate-700 hover:bg-rose-500 hover:text-white dark:bg-slate-700 dark:text-slate-200"
               aria-label={t('chat.remove_image')}
             >
               <X className="h-3 w-3" />
@@ -1015,22 +1237,62 @@ function ChatPageView() {
           </div>
         )}
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <input
-            ref={fileInputRef}
+            ref={imageInputRef}
             type="file"
-            accept={ALLOWED_TYPES.join(',')}
+            accept={ACCEPT_IMAGE}
             hidden
-            onChange={(event) => void handleImage(event.target.files)}
+            onChange={(event) => void handleAttachment(event.target.files, 'Image')}
           />
+          <input
+            ref={videoInputRef}
+            type="file"
+            accept={ACCEPT_VIDEO}
+            hidden
+            onChange={(event) => void handleAttachment(event.target.files, 'Video')}
+          />
+          <input
+            ref={documentInputRef}
+            type="file"
+            accept={ACCEPT_FILE}
+            hidden
+            onChange={(event) => void handleAttachment(event.target.files, 'File')}
+          />
+
+          {/* Ba nút icon riêng biệt trong khung chat: Ảnh (≤ 5 MB), Video (≤ 250 MB), Tài liệu (≤ 100 MB) */}
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => imageInputRef.current?.click()}
             disabled={uploading || activeEditing !== null}
+            title={t('chat.add_image')}
             aria-label={t('chat.add_image')}
+            className="px-2"
           >
             {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImagePlus className="h-4 w-4" />}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => videoInputRef.current?.click()}
+            disabled={uploading || activeEditing !== null}
+            title={t('chat.add_video')}
+            aria-label={t('chat.add_video')}
+            className="px-2"
+          >
+            {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Film className="h-4 w-4" />}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => documentInputRef.current?.click()}
+            disabled={uploading || activeEditing !== null}
+            title={t('chat.add_file')}
+            aria-label={t('chat.add_file')}
+            className="px-2"
+          >
+            {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileText className="h-4 w-4" />}
           </Button>
 
           <input
@@ -1062,7 +1324,7 @@ function ChatPageView() {
             disabled={
               editMutation.isPending ||
               uploading ||
-              (draft.trim().length === 0 && !pendingImage)
+              (draft.trim().length === 0 && !pendingAttachment)
             }
           >
             {editMutation.isPending ? (

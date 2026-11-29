@@ -287,6 +287,96 @@ namespace Comink.Infrastructure.Persistence.Migrations
                     b.ToTable("user_settings", (string)null);
                 });
 
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.Album", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("CoverMediaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("cover_media_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("owner_id");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("Visibility")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Friends")
+                        .HasColumnName("visibility");
+
+                    b.HasKey("Id")
+                        .HasName("pk_albums");
+
+                    b.HasIndex("CoverMediaId")
+                        .HasDatabaseName("ix_albums_cover_media_id");
+
+                    b.HasIndex("OwnerId", "CreatedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_albums_owner_id_created_at");
+
+                    b.ToTable("albums", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_albums_visibility", "visibility IN ('Public', 'Friends', 'OnlyMe')");
+                        });
+                });
+
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.AlbumItem", b =>
+                {
+                    b.Property<Guid>("AlbumId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("album_id");
+
+                    b.Property<Guid>("MediaId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("media_id");
+
+                    b.Property<DateTimeOffset>("AddedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("added_at");
+
+                    b.Property<short>("SortOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0)
+                        .HasColumnName("sort_order");
+
+                    b.HasKey("AlbumId", "MediaId")
+                        .HasName("pk_album_items");
+
+                    b.HasIndex("MediaId")
+                        .HasDatabaseName("ix_album_items_media_id");
+
+                    b.HasIndex("AlbumId", "SortOrder", "AddedAt")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_album_items_album_id_sort_order_added_at");
+
+                    b.ToTable("album_items", (string)null);
+                });
+
             modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.Call", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1581,6 +1671,47 @@ namespace Comink.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.Album", b =>
+                {
+                    b.HasOne("Comink.Infrastructure.Persistence.Entities.MediaAsset", "CoverMedia")
+                        .WithMany()
+                        .HasForeignKey("CoverMediaId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_albums_media_assets_cover_media_id");
+
+                    b.HasOne("Comink.Infrastructure.Identity.ApplicationUser", "Owner")
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_albums_users_owner_id");
+
+                    b.Navigation("CoverMedia");
+
+                    b.Navigation("Owner");
+                });
+
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.AlbumItem", b =>
+                {
+                    b.HasOne("Comink.Infrastructure.Persistence.Entities.Album", "Album")
+                        .WithMany("Items")
+                        .HasForeignKey("AlbumId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_album_items_albums_album_id");
+
+                    b.HasOne("Comink.Infrastructure.Persistence.Entities.MediaAsset", "Media")
+                        .WithMany()
+                        .HasForeignKey("MediaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_album_items_media_assets_media_id");
+
+                    b.Navigation("Album");
+
+                    b.Navigation("Media");
+                });
+
             modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.Call", b =>
                 {
                     b.HasOne("Comink.Infrastructure.Persistence.Entities.Conversation", "Conversation")
@@ -2105,6 +2236,11 @@ namespace Comink.Infrastructure.Persistence.Migrations
                     b.Navigation("RefreshTokens");
 
                     b.Navigation("Settings");
+                });
+
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.Album", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.Call", b =>
