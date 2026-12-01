@@ -8,6 +8,7 @@ using Comink.Domain.Enums;
 using Comink.Domain.Messaging;
 using Comink.Infrastructure.Persistence;
 using Comink.Infrastructure.Persistence.Entities;
+using Comink.Infrastructure.Social;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -64,6 +65,11 @@ public class MessageService : IMessageService
         if (currentMember is null)
         {
             return OperationResult<MessageSendResult>.Failure(ErrorCodes.ConversationNotFound);
+        }
+
+        if (await SocialLookup.IsDirectConversationBlockedAsync(_db, conversationId, cancellationToken))
+        {
+            return OperationResult<MessageSendResult>.Failure(ErrorCodes.MessagingUserBlocked);
         }
 
         var mediaIds = request.MediaIds?.Distinct().ToList() ?? [];
@@ -563,6 +569,11 @@ public class MessageService : IMessageService
         if (!await IsMemberAsync(currentUserId, targetConversationId, cancellationToken))
         {
             return OperationResult<MessageSendResult>.Failure(ErrorCodes.ConversationNotFound);
+        }
+
+        if (await SocialLookup.IsDirectConversationBlockedAsync(_db, targetConversationId, cancellationToken))
+        {
+            return OperationResult<MessageSendResult>.Failure(ErrorCodes.MessagingUserBlocked);
         }
 
         // Trùng client_message_id → trả tin đã chuyển tiếp (idempotent).

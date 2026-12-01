@@ -28,6 +28,7 @@ public class ApplicationDbContext : IdentityDbContext<
     // --- Mạng xã hội (Giai đoạn 2) ---
     public DbSet<Friendship> Friendships => Set<Friendship>();
     public DbSet<Follow> Follows => Set<Follow>();
+    public DbSet<Block> Blocks => Set<Block>();
     public DbSet<Post> Posts => Set<Post>();
     public DbSet<PostMedia> PostMediaLinks => Set<PostMedia>();
     public DbSet<PostLike> PostLikes => Set<PostLike>();

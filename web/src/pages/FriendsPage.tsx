@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { blocksApi } from '../api/blocks'
 import { friendshipsApi } from '../api/friendships'
 import { Avatar } from '../components/social/Avatar'
 import { UserCard } from '../components/social/UserCard'
@@ -9,19 +10,22 @@ import { Alert, Skeleton } from '../components/ui/Feedback'
 import { toast } from '../stores/toastStore'
 import { ApiError } from '../lib/http'
 import { translateErrorCode } from '../lib/errorMessages'
+import { timeAgo } from '../lib/format'
 import { cn } from '../lib/utils'
 import type { Friendship, PagedResult } from '../api/types'
 
-type FriendsTab = 'incoming' | 'outgoing' | 'list'
+type FriendsTab = 'incoming' | 'outgoing' | 'list' | 'blocked'
 
-/** Trang bạn bè: phân tab lời mời nhận được, lời mời đã gửi và danh sách bạn bè. */
+/** Trang bạn bè: phân tab lời mời nhận được, lời mời đã gửi, danh sách bạn bè và tài khoản đã chặn. */
 export function FriendsPage() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const [searchParams, setSearchParams] = useSearchParams()
   const rawTab = searchParams.get('tab')
   const tab: FriendsTab =
-    rawTab === 'incoming' || rawTab === 'outgoing' || rawTab === 'list' ? rawTab : 'list'
+    rawTab === 'incoming' || rawTab === 'outgoing' || rawTab === 'list' || rawTab === 'blocked'
+      ? rawTab
+      : 'list'
   const setTab = (next: FriendsTab) => {
     setSearchParams({ tab: next }, { replace: true })
   }
@@ -41,13 +45,33 @@ export function FriendsPage() {
     queryFn: () => friendshipsApi.list(),
     refetchOnMount: 'always',
   })
+  const blockedQuery = useQuery({
+    queryKey: ['blocked-users'],
+    queryFn: () => blocksApi.list(),
+    refetchOnMount: 'always',
+  })
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['friendships'], refetchType: 'all' })
+    void queryClient.invalidateQueries({ queryKey: ['blocked-users'], refetchType: 'all' })
     void queryClient.invalidateQueries({ queryKey: ['search-users'], refetchType: 'all' })
     void queryClient.invalidateQueries({ queryKey: ['feed'] })
     void queryClient.invalidateQueries({ queryKey: ['public-profile'], refetchType: 'all' })
+    void queryClient.invalidateQueries({ queryKey: ['conversations'] })
+    void queryClient.invalidateQueries({ queryKey: ['conversation'] })
   }
+
+  const unblockMutation = useMutation({
+    mutationFn: (userId: string) => blocksApi.unblock(userId),
+    onSuccess: () => {
+      toast.success(t('social.unblocked_toast'))
+      invalidate()
+    },
+    onError: (error) => {
+      const code = error instanceof ApiError ? error.code : 'INTERNAL_ERROR'
+      toast.error(translateErrorCode(t, code))
+    },
+  })
 
   const removeRequestFromCache = (key: readonly string[], requestId: string) => {
     queryClient.setQueryData<PagedResult<Friendship>>(key, (old) =>
@@ -98,11 +122,13 @@ export function FriendsPage() {
   const incoming = incomingQuery.data?.items ?? []
   const outgoing = outgoingQuery.data?.items ?? []
   const friends = friendsQuery.data?.items ?? []
+  const blockedUsers = blockedQuery.data?.items ?? []
 
   const tabs: { id: FriendsTab; label: string; count: number }[] = [
     { id: 'list', label: t('social.friends_list'), count: friends.length },
     { id: 'incoming', label: t('social.requests_incoming'), count: incoming.length },
     { id: 'outgoing', label: t('social.requests_outgoing'), count: outgoing.length },
+    { id: 'blocked', label: t('social.blocked_tab'), count: blockedUsers.length },
   ]
 
   const renderRequestCard = (friendship: Friendship, isIncoming: boolean) => (
@@ -160,7 +186,13 @@ export function FriendsPage() {
   )
 
   const activeQuery =
-    tab === 'incoming' ? incomingQuery : tab === 'outgoing' ? outgoingQuery : friendsQuery
+    tab === 'incoming'
+      ? incomingQuery
+      : tab === 'outgoing'
+        ? outgoingQuery
+        : tab === 'blocked'
+          ? blockedQuery
+          : friendsQuery
 
   return (
     <div className="mx-auto max-w-3xl space-y-5">
@@ -234,6 +266,44 @@ export function FriendsPage() {
         ) : (
           <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {outgoing.map((item) => renderRequestCard(item, false))}
+          </ul>
+        )
+      ) : tab === 'blocked' ? (
+        blockedUsers.length === 0 ? (
+          <p className="rounded-2xl border border-dashed border-slate-300 bg-white/60 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-[#121826]/60 dark:text-slate-400">
+            {t('social.no_blocked_users')}
+          </p>
+        ) : (
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {blockedUsers.map((user) => (
+              <li
+                key={user.id}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-[#121826]"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <Avatar name={user.displayName} url={user.avatarUrl} size="md" />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
+                      {user.displayName}
+                    </p>
+                    <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                      @{user.userName} ·{' '}
+                      {t('social.blocked_at_label', {
+                        time: timeAgo(user.blockedAt, i18n.language),
+                      })}
+                    </p>
+                  </div>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => unblockMutation.mutate(user.id)}
+                  disabled={unblockMutation.isPending}
+                >
+                  {t('social.unblock_user')}
+                </Button>
+              </li>
+            ))}
           </ul>
         )
       ) : friends.length === 0 ? (

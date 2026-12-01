@@ -188,6 +188,7 @@ public static class DependencyInjection
         services.AddScoped<IUserDirectoryService, UserDirectoryService>();
         services.AddScoped<IFriendshipService, FriendshipService>();
         services.AddScoped<IFollowService, FollowService>();
+        services.AddScoped<IBlockService, BlockService>();
         services.AddScoped<IPostService, PostService>();
         services.AddScoped<ILikeService, LikeService>();
         services.AddScoped<ICommentService, CommentService>();

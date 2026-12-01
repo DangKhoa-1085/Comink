@@ -436,7 +436,9 @@
       "pin_changed": "Đã đổi mã PIN thành công",
       "pin_format_error": "Mã PIN phải gồm đúng 4 chữ số.",
       "pin_mismatch": "Mã PIN xác nhận không khớp."
-    }
+    },
+    "blocked_by_me_banner": "Bạn đã chặn {{name}}. Hai bên không thể gửi tin nhắn mới hoặc gọi cho nhau.",
+    "blocked_by_peer_banner": "Bạn không thể nhắn tin hoặc gọi cho người dùng này."
   },
   "social": {
     "feed": "Bảng tin",
@@ -515,7 +517,24 @@
     "posts": "Bài viết",
     "no_posts": "Chưa có bài viết nào",
     "profile_not_found": "Không tìm thấy người dùng",
-    "edit_profile": "Sửa hồ sơ"
+    "edit_profile": "Sửa hồ sơ",
+    "block_user": "Chặn",
+    "block_user_full": "Chặn người dùng",
+    "unblock_user": "Bỏ chặn",
+    "blocked_tab": "Đã chặn",
+    "no_blocked_users": "Bạn chưa chặn tài khoản nào.",
+    "blocked_at_label": "Đã chặn {{time}}",
+    "blocked_toast": "Đã chặn người dùng",
+    "unblocked_toast": "Đã bỏ chặn người dùng",
+    "blocked_profile_title": "Bạn đã chặn {{name}}",
+    "blocked_profile_desc": "Bài viết, ảnh và album của người này đều bị ẩn. Bỏ chặn nếu bạn muốn xem lại trang cá nhân của họ.",
+    "block_confirm_title": "Chặn {{name}}?",
+    "block_confirm_subtitle": "Thao tác này sẽ áp dụng ngay lập tức",
+    "block_effect_relations": "Tự động hủy kết bạn và bỏ theo dõi 2 chiều giữa hai người.",
+    "block_effect_visibility": "Ẩn hoàn toàn bài viết, bình luận, album, Locket và kết quả tìm kiếm của nhau.",
+    "block_effect_messaging": "Khóa gửi tin nhắn mới và bắt đầu cuộc gọi thoại/video 1–1.",
+    "block_effect_unblock": "Nếu bỏ chặn sau này, hai người sẽ trở về trạng thái người lạ (không tự kết bạn lại).",
+    "block_confirm_submit": "Xác nhận chặn"
   },
   "notifications": {
     "title": "Thông báo",
@@ -722,6 +741,9 @@
     "LOCKET_CANNOT_REPLY_SELF": "Không thể trả lời tin nhắn cho Locket của chính mình.",
     "CONVERSATION_PIN_LIMIT_REACHED": "Bạn chỉ có thể ghim tối đa 5 hội thoại.",
     "HIDDEN_CHAT_PIN_REQUIRED": "Vui lòng nhập mã PIN 4 chữ số cho trò chuyện đã ẩn.",
-    "HIDDEN_CHAT_PIN_INVALID": "Mã PIN trò chuyện đã ẩn không đúng."
+    "HIDDEN_CHAT_PIN_INVALID": "Mã PIN trò chuyện đã ẩn không đúng.",
+    "SOCIAL_CANNOT_BLOCK_SELF": "Bạn không thể tự chặn chính mình.",
+    "SOCIAL_USER_BLOCKED": "Không thể thực hiện thao tác do đang có trạng thái chặn.",
+    "MESSAGING_USER_BLOCKED": "Không thể nhắn tin hoặc gọi vì một trong hai người đã chặn người kia."
   }
 }

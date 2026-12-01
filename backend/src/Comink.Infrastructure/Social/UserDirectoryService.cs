@@ -48,6 +48,7 @@ public class UserDirectoryService : IUserDirectoryService
         var displayContainsPattern = $"%{escapedDisplayTerm}%";
 
         var decoded = UserSearchHelper.TryDecodeCursor(cursor);
+        var blockedIds = SocialLookup.BlockedUserIdsEitherWay(_db, currentUserId);
 
         var baseQuery = from u in _db.Users.AsNoTracking()
                         join p in _db.UserProfiles.AsNoTracking() on u.Id equals p.UserId
@@ -56,6 +57,7 @@ public class UserDirectoryService : IUserDirectoryService
                               // Tài khoản Admin là tài khoản ẩn: không xuất hiện trong danh bạ với bất kỳ ai
                               // (kể cả admin khác) — quản lý ở /api/admin/users.
                               && !AdminAccounts.Ids(_db).Contains(u.Id)
+                              && !blockedIds.Contains(u.Id)
                               && (EF.Functions.Like(u.UserName!.ToLower(), userContainsPattern, "\\") ||
                                   EF.Functions.Like(
                                       CominkDbFunctions.ImmutableUnaccent(p.DisplayName.ToLower()),
@@ -150,6 +152,43 @@ public class UserDirectoryService : IUserDirectoryService
         if (!await AdminAccounts.IsVisibleToAsync(_db, currentUserId, targetUserId, cancellationToken))
         {
             return OperationResult<PublicProfileDto>.Failure(ErrorCodes.NotFound);
+        }
+
+        if (currentUserId != targetUserId)
+        {
+            var (isBlockedByMe, isBlockingMe) = await SocialLookup.GetBlockPairAsync(
+                _db,
+                currentUserId,
+                targetUserId,
+                cancellationToken);
+
+            // Người bị chặn thấy 404 (ẩn hoàn toàn); người chặn chỉ thấy trạng thái để Bỏ chặn.
+            if (isBlockingMe)
+            {
+                return OperationResult<PublicProfileDto>.Failure(ErrorCodes.NotFound);
+            }
+
+            if (isBlockedByMe)
+            {
+                return OperationResult<PublicProfileDto>.Success(new PublicProfileDto(
+                    user.Id,
+                    user.UserName ?? string.Empty,
+                    user.Profile?.DisplayName ?? string.Empty,
+                    Bio: null,
+                    AvatarUrl: user.Profile?.AvatarUrl,
+                    CoverUrl: null,
+                    Location: null,
+                    FollowerCount: 0,
+                    FollowingCount: 0,
+                    FriendCount: 0,
+                    user.CreatedAt,
+                    new RelationshipDto(
+                        FriendshipRelation.None,
+                        Following: false,
+                        FollowedBy: false,
+                        IsBlockedByMe: true,
+                        IsBlockingMe: false)));
+            }
         }
 
         var relationships = await SocialLookup.GetRelationshipsAsync(

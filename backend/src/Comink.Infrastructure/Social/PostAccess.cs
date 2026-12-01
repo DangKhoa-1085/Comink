@@ -29,6 +29,11 @@ internal static class PostAccess
             return true;
         }
 
+        if (await SocialLookup.IsBlockedEitherWayAsync(db, viewerId, post.AuthorId, cancellationToken))
+        {
+            return false;
+        }
+
         var areFriends = post.Visibility == Domain.Enums.Visibility.Friends
             && await SocialLookup.AreFriendsAsync(db, viewerId, post.AuthorId, cancellationToken);
 

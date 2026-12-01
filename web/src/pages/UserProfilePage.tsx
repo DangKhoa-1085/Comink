@@ -2,12 +2,14 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useNavigate } from 'react-router-dom'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { MessageCircle } from 'lucide-react'
+import { Ban, MessageCircle } from 'lucide-react'
+import { blocksApi } from '../api/blocks'
 import { conversationsApi } from '../api/conversations'
 import { postsApi } from '../api/posts'
 import { usersApi } from '../api/users'
 import { AlbumsSection } from '../components/social/AlbumsSection'
 import { Avatar } from '../components/social/Avatar'
+import { BlockUserConfirmModal } from '../components/social/BlockUserConfirmModal'
 import { PostCard } from '../components/social/PostCard'
 import { RelationshipActions } from '../components/social/RelationshipActions'
 import { Button } from '../components/ui/Button'
@@ -31,6 +33,7 @@ export function UserProfilePage() {
   const me = useAuthStore((state) => state.user)
   const incomingRequests = useIncomingRequestIds()
   const [activeTab, setActiveTab] = useState<'posts' | 'albums'>('posts')
+  const [confirmingBlock, setConfirmingBlock] = useState(false)
 
   const profileQuery = useQuery({
     queryKey: ['public-profile', id],
@@ -65,6 +68,43 @@ export function UserProfilePage() {
     void queryClient.invalidateQueries({ queryKey: ['feed'] })
   }
 
+  const invalidateAfterBlockChange = () => {
+    void queryClient.invalidateQueries({ queryKey: ['public-profile', id] })
+    void queryClient.invalidateQueries({ queryKey: ['blocked-users'] })
+    void queryClient.invalidateQueries({ queryKey: ['friendships'] })
+    void queryClient.invalidateQueries({ queryKey: ['search-users'] })
+    void queryClient.invalidateQueries({ queryKey: ['feed'] })
+    void queryClient.invalidateQueries({ queryKey: ['user-posts', id] })
+    void queryClient.invalidateQueries({ queryKey: ['albums', id] })
+    void queryClient.invalidateQueries({ queryKey: ['conversations'] })
+    void queryClient.invalidateQueries({ queryKey: ['conversation'] })
+  }
+
+  const blockMutation = useMutation({
+    mutationFn: () => blocksApi.block(id!),
+    onSuccess: () => {
+      setConfirmingBlock(false)
+      toast.success(t('social.blocked_toast'))
+      invalidateAfterBlockChange()
+    },
+    onError: (error) => {
+      const code = error instanceof ApiError ? error.code : 'INTERNAL_ERROR'
+      toast.error(translateErrorCode(t, code))
+    },
+  })
+
+  const unblockMutation = useMutation({
+    mutationFn: () => blocksApi.unblock(id!),
+    onSuccess: () => {
+      toast.success(t('social.unblocked_toast'))
+      invalidateAfterBlockChange()
+    },
+    onError: (error) => {
+      const code = error instanceof ApiError ? error.code : 'INTERNAL_ERROR'
+      toast.error(translateErrorCode(t, code))
+    },
+  })
+
   const sentinelRef = useInfiniteScroll(
     () => {
       if (postsQuery.hasNextPage && !postsQuery.isFetchingNextPage) {
@@ -88,6 +128,7 @@ export function UserProfilePage() {
 
   const profile = profileQuery.data
   const isSelf = me?.id === profile.id
+  const isBlockedByMe = !isSelf && Boolean(profile.relationship.isBlockedByMe)
   const posts = postsQuery.data?.pages.flatMap((page) => page.items) ?? []
 
   return (
@@ -157,6 +198,15 @@ export function UserProfilePage() {
                 >
                   {t('social.edit_profile')}
                 </Link>
+              ) : isBlockedByMe ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => unblockMutation.mutate()}
+                  disabled={unblockMutation.isPending}
+                >
+                  {t('social.unblock_user')}
+                </Button>
               ) : (
                 <>
                   <RelationshipActions
@@ -175,18 +225,29 @@ export function UserProfilePage() {
                     <MessageCircle className="h-4 w-4" />
                     {t('chat.open')}
                   </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setConfirmingBlock(true)}
+                    className="border-rose-300 text-rose-600 hover:bg-rose-50 dark:border-rose-500/40 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                    title={t('social.block_user_full')}
+                  >
+                    <Ban className="h-4 w-4" />
+                    {t('social.block_user')}
+                  </Button>
                 </>
               )}
             </div>
           </div>
 
-          {profile.bio && (
+          {!isBlockedByMe && profile.bio && (
             <p className="mt-3 text-sm leading-relaxed text-slate-700 dark:text-slate-200">
               {profile.bio}
             </p>
           )}
 
-          <dl className="mt-4 grid grid-cols-3 gap-2.5 border-t border-slate-100 pt-4 text-center dark:border-slate-800">
+          {!isBlockedByMe && (
+            <dl className="mt-4 grid grid-cols-3 gap-2.5 border-t border-slate-100 pt-4 text-center dark:border-slate-800">
             <div className="rounded-xl bg-slate-50 px-2 py-2.5 dark:bg-[#1A2234]">
               <dd className="text-lg font-bold text-sky-600 dark:text-sky-400">
                 {profile.friendCount}
@@ -212,58 +273,91 @@ export function UserProfilePage() {
               </dt>
             </div>
           </dl>
+          )}
         </div>
       </section>
 
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => setActiveTab('posts')}
-          className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
-            activeTab === 'posts'
-              ? 'bg-sky-600 text-white shadow-xs dark:bg-sky-500'
-              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#121826] dark:text-slate-300'
-          }`}
-        >
-          {t('social.posts')}
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('albums')}
-          className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
-            activeTab === 'albums'
-              ? 'bg-sky-600 text-white shadow-xs dark:bg-sky-500'
-              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#121826] dark:text-slate-300'
-          }`}
-        >
-          {t('profile.tab_albums')}
-        </button>
-      </div>
-
-      {activeTab === 'albums' ? (
-        <AlbumsSection userId={profile.id} isOwner={isSelf} />
-      ) : postsQuery.isLoading ? (
-        <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500">
-          <Spinner className="text-sky-600 dark:text-sky-400" /> {t('social.loading')}
-        </div>
-      ) : postsQuery.isError ? (
-        <Alert variant="error">
-          <p className="mb-2">{t('social.feed_error')}</p>
-          <button type="button" className="underline" onClick={() => void postsQuery.refetch()}>
-            {t('common.retry')}
-          </button>
-        </Alert>
-      ) : posts.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-slate-300 bg-white/60 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-[#121826]/60 dark:text-slate-400">
-          {t('social.no_posts')}
-        </p>
+      {isBlockedByMe ? (
+        <section className="rounded-2xl border border-dashed border-slate-300 bg-white/80 p-8 text-center dark:border-slate-700 dark:bg-[#121826]">
+          <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            {t('social.blocked_profile_title', { name: profile.displayName })}
+          </h2>
+          <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            {t('social.blocked_profile_desc')}
+          </p>
+          <div className="mt-4">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => unblockMutation.mutate()}
+              disabled={unblockMutation.isPending}
+            >
+              {t('social.unblock_user')}
+            </Button>
+          </div>
+        </section>
       ) : (
         <>
-          {posts.map((post) => (
-            <PostCard key={post.id} post={post} onChange={refresh} />
-          ))}
-          <div ref={sentinelRef} className="h-8" />
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveTab('posts')}
+              className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
+                activeTab === 'posts'
+                  ? 'bg-sky-600 text-white shadow-xs dark:bg-sky-500'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#121826] dark:text-slate-300'
+              }`}
+            >
+              {t('social.posts')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('albums')}
+              className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
+                activeTab === 'albums'
+                  ? 'bg-sky-600 text-white shadow-xs dark:bg-sky-500'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-800 dark:bg-[#121826] dark:text-slate-300'
+              }`}
+            >
+              {t('profile.tab_albums')}
+            </button>
+          </div>
+
+          {activeTab === 'albums' ? (
+            <AlbumsSection userId={profile.id} isOwner={isSelf} />
+          ) : postsQuery.isLoading ? (
+            <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500">
+              <Spinner className="text-sky-600 dark:text-sky-400" /> {t('social.loading')}
+            </div>
+          ) : postsQuery.isError ? (
+            <Alert variant="error">
+              <p className="mb-2">{t('social.feed_error')}</p>
+              <button type="button" className="underline" onClick={() => void postsQuery.refetch()}>
+                {t('common.retry')}
+              </button>
+            </Alert>
+          ) : posts.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-slate-300 bg-white/60 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:bg-[#121826]/60 dark:text-slate-400">
+              {t('social.no_posts')}
+            </p>
+          ) : (
+            <>
+              {posts.map((post) => (
+                <PostCard key={post.id} post={post} onChange={refresh} />
+              ))}
+              <div ref={sentinelRef} className="h-8" />
+            </>
+          )}
         </>
+      )}
+
+      {confirmingBlock && (
+        <BlockUserConfirmModal
+          displayName={profile.displayName}
+          isBlocking={blockMutation.isPending}
+          onCancel={() => setConfirmingBlock(false)}
+          onConfirm={() => blockMutation.mutate()}
+        />
       )}
     </div>
   )

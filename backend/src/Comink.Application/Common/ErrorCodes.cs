@@ -28,6 +28,8 @@ public static class ErrorCodes
     public const string SocialAlreadyFriends = "SOCIAL_ALREADY_FRIENDS";
     public const string SocialFriendRequestNotFound = "SOCIAL_FRIEND_REQUEST_NOT_FOUND";
     public const string SocialNotRequestAddressee = "SOCIAL_NOT_REQUEST_ADDRESSEE";
+    public const string SocialCannotBlockSelf = "SOCIAL_CANNOT_BLOCK_SELF";
+    public const string SocialUserBlocked = "SOCIAL_USER_BLOCKED";
 
     // --- Mạng xã hội: bài viết và bình luận (Giai đoạn 2) ---
     public const string PostNotFound = "POST_NOT_FOUND";
@@ -60,6 +62,7 @@ public static class ErrorCodes
     public const string MessageInvalidCursor = "MESSAGE_INVALID_CURSOR";
     public const string MessagingGroupTooFew = "MESSAGING_GROUP_TOO_FEW";
     public const string MessagingGroupTooMany = "MESSAGING_GROUP_TOO_MANY";
+    public const string MessagingUserBlocked = "MESSAGING_USER_BLOCKED";
 
     // --- Nhắn tin: NC đã gửi/đã đọc (Giai đoạn 7) ---
     public const string MessageNotFound = "MESSAGE_NOT_FOUND";

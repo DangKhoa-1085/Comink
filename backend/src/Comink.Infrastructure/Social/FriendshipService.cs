@@ -51,6 +51,11 @@ public class FriendshipService : IFriendshipService
             return OperationResult<FriendshipDto>.Failure(ErrorCodes.NotFound);
         }
 
+        if (await SocialLookup.IsBlockedEitherWayAsync(_db, currentUserId, addresseeId, cancellationToken))
+        {
+            return OperationResult<FriendshipDto>.Failure(ErrorCodes.SocialUserBlocked);
+        }
+
         var existing = await FindBetweenAsync(currentUserId, addresseeId, tracked: true, cancellationToken);
 
         if (existing is not null)

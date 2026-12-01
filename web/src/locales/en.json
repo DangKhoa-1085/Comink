@@ -437,7 +437,9 @@
       "pin_changed": "PIN changed",
       "pin_format_error": "PIN must be exactly 4 digits.",
       "pin_mismatch": "PIN confirmation does not match."
-    }
+    },
+    "blocked_by_me_banner": "You blocked {{name}}. Neither of you can send new messages or start a call.",
+    "blocked_by_peer_banner": "You cannot message or call this user."
   },
   "social": {
     "feed": "Feed",
@@ -517,7 +519,24 @@
     "posts": "Posts",
     "no_posts": "No posts yet",
     "profile_not_found": "User not found",
-    "edit_profile": "Edit profile"
+    "edit_profile": "Edit profile",
+    "block_user": "Block",
+    "block_user_full": "Block user",
+    "unblock_user": "Unblock",
+    "blocked_tab": "Blocked",
+    "no_blocked_users": "You have not blocked anyone yet.",
+    "blocked_at_label": "Blocked {{time}}",
+    "blocked_toast": "User blocked",
+    "unblocked_toast": "User unblocked",
+    "blocked_profile_title": "You blocked {{name}}",
+    "blocked_profile_desc": "Posts, photos, and albums from this user are hidden. Unblock if you want to view their profile again.",
+    "block_confirm_title": "Block {{name}}?",
+    "block_confirm_subtitle": "This takes effect immediately",
+    "block_effect_relations": "Automatically removes any friendship and two-way follows between you.",
+    "block_effect_visibility": "Hides posts, comments, albums, Lockets, and search results from each other.",
+    "block_effect_messaging": "Prevents sending new messages and starting 1-on-1 audio/video calls.",
+    "block_effect_unblock": "If you unblock later, you will remain strangers (not re-friended automatically).",
+    "block_confirm_submit": "Confirm block"
   },
   "notifications": {
     "title": "Notifications",
@@ -727,6 +746,9 @@
     "LOCKET_CANNOT_REPLY_SELF": "Cannot reply to your own Locket.",
     "CONVERSATION_PIN_LIMIT_REACHED": "You can pin up to 5 conversations.",
     "HIDDEN_CHAT_PIN_REQUIRED": "Please enter a 4-digit PIN for hidden chats.",
-    "HIDDEN_CHAT_PIN_INVALID": "Incorrect hidden chat PIN."
+    "HIDDEN_CHAT_PIN_INVALID": "Incorrect hidden chat PIN.",
+    "SOCIAL_CANNOT_BLOCK_SELF": "You cannot block yourself.",
+    "SOCIAL_USER_BLOCKED": "This action is unavailable due to a block.",
+    "MESSAGING_USER_BLOCKED": "Cannot message or call because one of you has blocked the other."
   }
 }

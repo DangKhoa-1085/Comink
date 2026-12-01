@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft,
+  Ban,
   Bell,
   BellOff,
   FileText,
@@ -23,6 +24,7 @@ import {
   X,
 } from 'lucide-react'
 import { callsApi, type CallType } from '../api/calls'
+import { blocksApi } from '../api/blocks'
 import {
   conversationsApi,
   type ChatMessage,
@@ -34,6 +36,7 @@ import {
 import { mediaApi } from '../api/media'
 import type { MediaResourceType } from '../api/types'
 import { Avatar } from '../components/social/Avatar'
+import { BlockUserConfirmModal } from '../components/social/BlockUserConfirmModal'
 import { ConversationListPanel } from '../components/chat/ConversationListPanel'
 import { ConversationMediaPanel } from '../components/chat/ConversationMediaPanel'
 import { ForwardDialog } from '../components/chat/ForwardDialog'
@@ -144,6 +147,7 @@ function ChatPageView() {
   const [muteOpen, setMuteOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [groupInfoOpen, setGroupInfoOpen] = useState(false)
+  const [confirmingBlock, setConfirmingBlock] = useState(false)
   /** Từ khoá đang được tô sáng trong nội dung tin (sau khi mở từ kết quả tìm kiếm). */
   const [searchTerm, setSearchTerm] = useState('')
   const [forwarding, setForwarding] = useState<ChatMessage | null>(null)
@@ -741,6 +745,34 @@ function ChatPageView() {
     })
   }
 
+  const invalidateAfterBlockChange = () => {
+    void queryClient.invalidateQueries({ queryKey: ['conversation', conversationId] })
+    void queryClient.invalidateQueries({ queryKey: ['conversations'] })
+    void queryClient.invalidateQueries({ queryKey: ['blocked-users'] })
+    void queryClient.invalidateQueries({ queryKey: ['friendships'] })
+    void queryClient.invalidateQueries({ queryKey: ['public-profile'] })
+    void queryClient.invalidateQueries({ queryKey: ['feed'] })
+  }
+
+  const blockPeerMutation = useMutation({
+    mutationFn: (targetUserId: string) => blocksApi.block(targetUserId),
+    onSuccess: () => {
+      setConfirmingBlock(false)
+      toast.success(t('social.blocked_toast'))
+      invalidateAfterBlockChange()
+    },
+    onError: showError,
+  })
+
+  const unblockPeerMutation = useMutation({
+    mutationFn: (targetUserId: string) => blocksApi.unblock(targetUserId),
+    onSuccess: () => {
+      toast.success(t('social.unblocked_toast'))
+      invalidateAfterBlockChange()
+    },
+    onError: showError,
+  })
+
   if (conversationQuery.isLoading) {
     return (
       <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
@@ -756,6 +788,9 @@ function ChatPageView() {
   const conversation = conversationQuery.data
   const isGroup = conversation.type === 'Group'
   const isMuted = conversation.isMuted
+  const isBlockedByMe = !isGroup && Boolean(conversation.isBlockedByMe)
+  const isBlockedByPeer = !isGroup && Boolean(conversation.isBlockedByPeer)
+  const isConversationBlocked = isBlockedByMe || isBlockedByPeer
   // Chế độ ngữ cảnh (mở từ kết quả tìm kiếm): hiển thị cửa sổ quanh tin đích thay cho lịch sử cuộn.
   const visibleMessages = context ? context.data.items : messages
   const peer = isGroup ? undefined : conversation.members.find((member) => member.userId !== me?.id)
@@ -955,7 +990,7 @@ function ChatPageView() {
             variant="ghost"
             size="sm"
             onClick={() => startCall.mutate('Audio')}
-            disabled={startCall.isPending}
+            disabled={startCall.isPending || isConversationBlocked}
             title={t('call.start_audio')}
             aria-label={t('call.start_audio')}
           >
@@ -965,7 +1000,7 @@ function ChatPageView() {
             variant="ghost"
             size="sm"
             onClick={() => startCall.mutate('Video')}
-            disabled={startCall.isPending}
+            disabled={startCall.isPending || isConversationBlocked}
             title={t('call.start_video')}
             aria-label={t('call.start_video')}
           >
@@ -1025,6 +1060,18 @@ function ChatPageView() {
               aria-expanded={groupInfoOpen}
             >
               <Users className="h-4 w-4" />
+            </Button>
+          )}
+          {!isGroup && peer && !isConversationBlocked && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setConfirmingBlock(true)}
+              title={t('social.block_user_full')}
+              aria-label={t('social.block_user_full')}
+              className="text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
+            >
+              <Ban className="h-4 w-4" />
             </Button>
           )}
           <div className="relative">
@@ -1127,13 +1174,26 @@ function ChatPageView() {
               )
             )}
 
-            <ul ref={messageListRef} className="space-y-2">
-              {visibleMessages.map((message) => {
+            <ul ref={messageListRef} className="space-y-1.5">
+              {visibleMessages.map((message, index) => {
                 const mine = message.senderId === me?.id
-                // Trong nhóm, phải thấy tin này của ai (yêu cầu người dùng 2026-10-23).
-                const sender = isGroup
-                  ? conversation.members.find((member) => member.userId === message.senderId)
-                  : undefined
+                const sender = conversation.members.find(
+                  (member) => member.userId === message.senderId,
+                )
+                const isSystemOrCall = message.type === 'System' || message.type === 'Call'
+                const prev = index > 0 ? visibleMessages[index - 1] : null
+                const prevIsSystemOrCall = prev
+                  ? prev.type === 'System' || prev.type === 'Call'
+                  : false
+                const withinClusterWindow =
+                  prev !== null &&
+                  Date.parse(message.createdAt) - Date.parse(prev.createdAt) <= 5 * 60 * 1000
+                const isFirstInGroup =
+                  !prev ||
+                  prev.senderId !== message.senderId ||
+                  isSystemOrCall ||
+                  prevIsSystemOrCall ||
+                  !withinClusterWindow
                 const isLastOwn = mine && message.id === lastOwnMessage?.id
 
                 return (
@@ -1142,8 +1202,13 @@ function ChatPageView() {
                     message={message}
                     isMine={mine}
                     isPinned={pinnedIds.has(message.id)}
+                    senderId={sender?.userId}
                     senderName={sender?.displayName || sender?.userName}
-                    showSender={isGroup && !mine}
+                    senderAvatarUrl={sender?.avatarUrl ?? null}
+                    showSender={!mine && isFirstInGroup && !isSystemOrCall}
+                    showAvatar={!mine && !isSystemOrCall && isFirstInGroup}
+                    reserveAvatarSpace={!mine && !isSystemOrCall}
+                    isGroupStartSpacing={isFirstInGroup && index > 0}
                     readStatus={isLastOwn ? lastOwnStatus ?? undefined : undefined}
                     readStatusTitle={isLastOwn ? lastOwnStatusTitle : undefined}
                     highlighted={highlightedId === message.id}
@@ -1168,7 +1233,29 @@ function ChatPageView() {
       </div>
 
       <footer className="shrink-0 border-t border-slate-200/80 bg-white px-4 py-3 dark:border-slate-800 dark:bg-[#121826]">
-        {(replyTo || activeEditing) && (
+        {isConversationBlocked ? (
+          isBlockedByMe && peer ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs dark:border-slate-800 dark:bg-[#1A2234]">
+              <span className="text-slate-600 dark:text-slate-300">
+                {t('chat.blocked_by_me_banner', { name: peerName })}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => unblockPeerMutation.mutate(peer.userId)}
+                disabled={unblockPeerMutation.isPending}
+              >
+                {t('social.unblock_user')}
+              </Button>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-center text-xs text-slate-500 dark:border-slate-800 dark:bg-[#1A2234] dark:text-slate-400">
+              {t('chat.blocked_by_peer_banner')}
+            </div>
+          )
+        ) : (
+          <>
+            {(replyTo || activeEditing) && (
           <div className="mb-2 flex items-start gap-2 rounded-xl border-l-2 border-sky-500 bg-slate-50 px-3 py-1.5 dark:bg-[#1A2234]">
             <div className="min-w-0 flex-1">
               <p className="flex items-center gap-1 text-xs font-semibold text-sky-700 dark:text-sky-300">
@@ -1360,6 +1447,8 @@ function ChatPageView() {
             {activeEditing ? t('chat.save') : t('chat.send')}
           </Button>
         </div>
+          </>
+        )}
       </footer>
 
       {searchOpen && (
@@ -1390,6 +1479,15 @@ function ChatPageView() {
           currentUserId={me.id}
           onClose={() => setGroupInfoOpen(false)}
           onLeftGroup={() => navigate('/messages')}
+        />
+      )}
+
+      {!isGroup && peer && confirmingBlock && (
+        <BlockUserConfirmModal
+          displayName={peerName}
+          isBlocking={blockPeerMutation.isPending}
+          onCancel={() => setConfirmingBlock(false)}
+          onConfirm={() => blockPeerMutation.mutate(peer.userId)}
         />
       )}
     </div>

@@ -142,6 +142,8 @@ export interface ConversationSummary {
   category?: ConversationCategory | null
   isMarkedUnread?: boolean
   isHidden?: boolean
+  isBlockedByMe?: boolean
+  isBlockedByPeer?: boolean
 }
 
 export interface Conversation {
@@ -160,6 +162,8 @@ export interface Conversation {
   category?: ConversationCategory | null
   isMarkedUnread?: boolean
   isHidden?: boolean
+  isBlockedByMe?: boolean
+  isBlockedByPeer?: boolean
 }
 
 /** Một tin đang ghim; `message` là DTO tin đầy đủ. */

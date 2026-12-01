@@ -52,6 +52,11 @@ public class ConversationService : IConversationService
             return OperationResult<ConversationOpenResult>.Failure(ErrorCodes.NotFound);
         }
 
+        if (await SocialLookup.IsBlockedEitherWayAsync(_db, currentUserId, targetUserId, cancellationToken))
+        {
+            return OperationResult<ConversationOpenResult>.Failure(ErrorCodes.MessagingUserBlocked);
+        }
+
         // Quyết định D1 (docs/tasks/phase3_messaging.md mục 2): chỉ bạn bè mới nhắn tin được.
         if (!await SocialLookup.AreFriendsAsync(_db, currentUserId, targetUserId, cancellationToken))
         {
@@ -162,6 +167,11 @@ public class ConversationService : IConversationService
             if (!await AdminAccounts.IsActiveAndInteractableAsync(_db, currentUserId, inviteeId, cancellationToken))
             {
                 return OperationResult<ConversationDto>.Failure(ErrorCodes.NotFound);
+            }
+
+            if (await SocialLookup.IsBlockedEitherWayAsync(_db, currentUserId, inviteeId, cancellationToken))
+            {
+                return OperationResult<ConversationDto>.Failure(ErrorCodes.MessagingUserBlocked);
             }
 
             if (!await SocialLookup.AreFriendsAsync(_db, currentUserId, inviteeId, cancellationToken))
@@ -502,6 +512,17 @@ public class ConversationService : IConversationService
             ? MessagingMapping.ToMessageDto(conversation.LastMessage)
             : null;
 
+        var (isBlockedByMe, isBlockedByPeer) = (false, false);
+        if (conversation.Type == ConversationType.Direct)
+        {
+            var peerMember = conversation.Members.FirstOrDefault(m => m.UserId != currentUserId);
+            if (peerMember is not null)
+            {
+                (isBlockedByMe, isBlockedByPeer) = await SocialLookup.GetBlockPairAsync(
+                    _db, currentUserId, peerMember.UserId, cancellationToken);
+            }
+        }
+
         return OperationResult<ConversationDto>.Success(new ConversationDto(
             conversation.Id,
             conversation.Type.ToString(),
@@ -517,7 +538,9 @@ public class ConversationService : IConversationService
             callerMember.PinnedAt,
             callerMember.Category,
             callerMember.IsMarkedUnread,
-            callerMember.IsHidden));
+            callerMember.IsHidden,
+            isBlockedByMe,
+            isBlockedByPeer));
     }
 
     /// <inheritdoc />
@@ -781,6 +804,11 @@ public class ConversationService : IConversationService
             if (!await AdminAccounts.IsActiveAndInteractableAsync(_db, currentUserId, memberId, cancellationToken))
             {
                 return OperationResult<ConversationDto>.Failure(ErrorCodes.NotFound);
+            }
+
+            if (await SocialLookup.IsBlockedEitherWayAsync(_db, currentUserId, memberId, cancellationToken))
+            {
+                return OperationResult<ConversationDto>.Failure(ErrorCodes.MessagingUserBlocked);
             }
 
             if (!await SocialLookup.AreFriendsAsync(_db, currentUserId, memberId, cancellationToken))

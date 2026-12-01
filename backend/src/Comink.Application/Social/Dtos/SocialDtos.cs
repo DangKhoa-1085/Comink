@@ -13,7 +13,20 @@ public static class FriendshipRelation
 }
 
 /// <summary>Quan hệ giữa người xem và một người dùng khác (để web hiện đúng nút).</summary>
-public record RelationshipDto(string Friendship, bool Following, bool FollowedBy);
+public record RelationshipDto(
+    string Friendship,
+    bool Following,
+    bool FollowedBy,
+    bool IsBlockedByMe = false,
+    bool IsBlockingMe = false);
+
+/// <summary>Thông tin một tài khoản đang nằm trong danh sách đã chặn của tôi.</summary>
+public record BlockedUserDto(
+    Guid Id,
+    string UserName,
+    string DisplayName,
+    string? AvatarUrl,
+    DateTimeOffset BlockedAt);
 
 /// <summary>Thông tin rút gọn của một người dùng, dùng trong danh sách.</summary>
 public record UserSummaryDto(

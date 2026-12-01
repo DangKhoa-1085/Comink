@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 import {
   Check,
   Copy,
@@ -18,6 +19,7 @@ import {
   Video,
 } from 'lucide-react'
 import type { ChatMessage } from '../../api/conversations'
+import { Avatar } from '../social/Avatar'
 import { formatCallMessage } from '../../lib/callFormat'
 import { timeAgo } from '../../lib/format'
 import { splitHighlight } from '../../lib/highlight'
@@ -40,9 +42,14 @@ interface MessageBubbleProps {
   isMine: boolean
   /** Tin đang được ghim trong hội thoại (NC Ưu tiên 2). */
   isPinned: boolean
-  /** Tên người gửi — chỉ hiện trong nhóm. */
+  senderId?: string
+  /** Tên người gửi — hiện ở đầu cụm trong nhóm và dùng làm fallback cho Avatar. */
   senderName?: string
+  senderAvatarUrl?: string | null
   showSender: boolean
+  showAvatar?: boolean
+  reserveAvatarSpace?: boolean
+  isGroupStartSpacing?: boolean
   /** "Đã gửi"/"Đã đọc"/"Đã xem bởi …" — chỉ truyền cho tin cuối của chính mình. */
   readStatus?: string
   readStatusTitle?: string
@@ -69,8 +76,13 @@ export function MessageBubble({
   message,
   isMine,
   isPinned,
+  senderId,
   senderName,
+  senderAvatarUrl,
   showSender,
+  showAvatar = false,
+  reserveAvatarSpace = false,
+  isGroupStartSpacing = false,
   readStatus,
   readStatusTitle,
   highlighted,
@@ -157,12 +169,35 @@ export function MessageBubble({
     ? 'rounded-2xl rounded-br-sm bg-sky-600 px-3.5 py-2.5 text-sm text-white shadow-xs dark:bg-sky-500'
     : 'rounded-2xl rounded-bl-sm border border-slate-200/80 bg-white px-3.5 py-2.5 text-sm text-slate-800 shadow-xs dark:border-slate-800 dark:bg-[#1E293B] dark:text-slate-100'
 
+  const avatarNode = showAvatar ? (
+    senderId ? (
+      <Link
+        to={`/users/${senderId}`}
+        title={senderName}
+        className="transition-opacity hover:opacity-85"
+      >
+        <Avatar name={senderName || '?'} url={senderAvatarUrl ?? null} size="sm" />
+      </Link>
+    ) : (
+      <Avatar name={senderName || '?'} url={senderAvatarUrl ?? null} size="sm" />
+    )
+  ) : null
+
   return (
     <li
       ref={rootRef}
       id={`message-${message.id}`}
-      className={isMine ? 'flex justify-end' : 'flex justify-start'}
+      className={`${
+        isMine
+          ? 'flex justify-end'
+          : reserveAvatarSpace
+            ? 'flex items-start justify-start gap-2'
+            : 'flex justify-start'
+      } ${isGroupStartSpacing ? 'pt-2' : ''}`}
     >
+      {!isMine && reserveAvatarSpace && (
+        <div className="flex w-8 shrink-0 justify-center pt-0.5">{avatarNode}</div>
+      )}
       <div className={isMine ? 'flex max-w-[75%] flex-col items-end' : 'flex max-w-[75%] flex-col items-start'}>
         {!isMine && showSender && senderName && (
           <span className="mb-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
