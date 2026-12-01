@@ -31,7 +31,9 @@
     "empty": "Chưa có dữ liệu",
     "optional": "không bắt buộc",
     "yes": "Có",
-    "no": "Không"
+    "no": "Không",
+    "close": "Đóng",
+    "deleting": "Đang xóa..."
   },
   "app": {
     "title": "Comink",
@@ -376,7 +378,65 @@
     "group_leave": "Rời nhóm",
     "group_leave_confirm": "Bạn có chắc muốn rời khỏi nhóm trò chuyện này?",
     "group_leave_owner_confirm": "Bạn đang là nhóm trưởng. Khi rời đi, quyền nhóm trưởng sẽ được chuyển cho thành viên tiếp theo. Tiếp tục rời nhóm?",
-    "group_left": "Bạn đã rời khỏi nhóm"
+    "group_left": "Bạn đã rời khỏi nhóm",
+    "categories": {
+      "all": "Tất cả thẻ",
+      "clear": "Bỏ phân loại",
+      "filter_button": "Phân loại",
+      "filter_heading": "Theo thẻ phân loại",
+      "clear_all": "Bỏ chọn tất cả",
+      "clear_filter": "Bỏ lọc",
+      "CloseFriends": "Bạn thân",
+      "Work": "Công việc",
+      "Family": "Gia đình",
+      "Study": "Học tập",
+      "Important": "Quan trọng"
+    },
+    "actions": {
+      "menu_label": "Tùy chọn hội thoại",
+      "pin": "Ghim hội thoại",
+      "unpin": "Bỏ ghim hội thoại",
+      "pinned_success": "Đã ghim hội thoại",
+      "unpinned_success": "Đã bỏ ghim hội thoại",
+      "category": "Phân loại",
+      "category_updated": "Đã cập nhật thẻ phân loại",
+      "category_cleared": "Đã bỏ thẻ phân loại",
+      "mark_unread": "Đánh dấu chưa đọc",
+      "mark_read": "Đánh dấu đã đọc",
+      "marked_unread": "Đánh dấu chưa đọc",
+      "marked_read": "Đã đánh dấu đã đọc",
+      "mute": "Tắt thông báo",
+      "muted_success": "Đã cập nhật thông báo",
+      "hide": "Ẩn trò chuyện",
+      "hidden_success": "Đã ẩn cuộc trò chuyện",
+      "unhidden_success": "Đã bỏ ẩn cuộc trò chuyện",
+      "delete_for_me": "Xóa hội thoại",
+      "delete_confirm_title": "Xóa hội thoại phía bạn?",
+      "delete_confirm_desc": "Toàn bộ lịch sử trò chuyện với \"{{name}}\" sẽ bị xóa khỏi danh sách của bạn (người còn lại vẫn thấy). Cuộc trò chuyện sẽ hiện lại nếu có tin nhắn mới.",
+      "delete_confirm_submit": "Xóa hội thoại",
+      "deleted_success": "Đã xóa hội thoại phía bạn"
+    },
+    "hidden": {
+      "open_btn": "Trò chuyện đã ẩn",
+      "setup_title": "Đặt mã PIN ẩn trò chuyện",
+      "setup_desc": "Tạo mã PIN gồm 4 chữ số để bảo vệ \"{{name}}\" và các cuộc trò chuyện đã ẩn sau này.",
+      "pin_label": "Mã PIN 4 chữ số",
+      "confirm_pin_label": "Nhập lại mã PIN",
+      "setup_submit": "Đặt PIN & Ẩn",
+      "drawer_title": "Trò chuyện đã ẩn",
+      "no_pin_hint": "Bạn chưa ẩn cuộc trò chuyện nào. Hãy chọn \"Ẩn trò chuyện\" ở menu ••• của một hội thoại để đặt mã PIN 4 số.",
+      "enter_pin_desc": "Nhập mã PIN 4 chữ số để xem các cuộc trò chuyện đã ẩn.",
+      "unlock_submit": "Mở khóa",
+      "empty_list": "Không có cuộc trò chuyện nào đang ẩn.",
+      "unhide_btn": "Bỏ ẩn",
+      "change_pin_btn": "Đổi mã PIN",
+      "change_pin_title": "Đổi mã PIN 4 chữ số",
+      "current_pin_placeholder": "Mã PIN hiện tại",
+      "new_pin_placeholder": "Mã PIN mới (4 chữ số)",
+      "pin_changed": "Đã đổi mã PIN thành công",
+      "pin_format_error": "Mã PIN phải gồm đúng 4 chữ số.",
+      "pin_mismatch": "Mã PIN xác nhận không khớp."
+    }
   },
   "social": {
     "feed": "Bảng tin",
@@ -659,6 +719,9 @@
     "LOCKET_EXPIRED": "Khoảnh khắc Locket này đã hết hạn 24 giờ.",
     "LOCKET_REACTION_INVALID": "Cảm xúc không hợp lệ.",
     "LOCKET_NOT_FRIENDS": "Chỉ có thể gửi Locket tới người đã là bạn bè.",
-    "LOCKET_CANNOT_REPLY_SELF": "Không thể trả lời tin nhắn cho Locket của chính mình."
+    "LOCKET_CANNOT_REPLY_SELF": "Không thể trả lời tin nhắn cho Locket của chính mình.",
+    "CONVERSATION_PIN_LIMIT_REACHED": "Bạn chỉ có thể ghim tối đa 5 hội thoại.",
+    "HIDDEN_CHAT_PIN_REQUIRED": "Vui lòng nhập mã PIN 4 chữ số cho trò chuyện đã ẩn.",
+    "HIDDEN_CHAT_PIN_INVALID": "Mã PIN trò chuyện đã ẩn không đúng."
   }
 }

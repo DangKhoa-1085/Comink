@@ -146,4 +146,32 @@ public class MessagingRulesTests
         Assert.False(ConversationRules.CanAdvanceReadMarker(at, second, at, first));
         Assert.False(ConversationRules.CanAdvanceReadMarker(at, second, at, second));
     }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("CloseFriends", true)]
+    [InlineData("Work", true)]
+    [InlineData("Family", true)]
+    [InlineData("Study", true)]
+    [InlineData("Important", true)]
+    [InlineData("work", false)]
+    [InlineData("Other", false)]
+    public void IsValidCategory_ChecksAllowedPresets(string? category, bool expected) =>
+        Assert.Equal(expected, ConversationRules.IsValidCategory(category));
+
+    [Theory]
+    [InlineData("1234", true)]
+    [InlineData("0000", true)]
+    [InlineData("9876", true)]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("123", false)]
+    [InlineData("12345", false)]
+    [InlineData("12a4", false)]
+    [InlineData("١٢٣٤", false)]
+    public void IsValidHiddenPin_RequiresFourAsciiDigits(string? pin, bool expected) =>
+        Assert.Equal(expected, ConversationRules.IsValidHiddenPin(pin));
+
+    [Fact]
+    public void MaxPinnedConversations_IsFive() => Assert.Equal(5, ConversationRules.MaxPinnedConversations);
 }

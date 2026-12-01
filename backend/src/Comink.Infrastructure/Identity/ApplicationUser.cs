@@ -87,6 +87,9 @@ public class UserSettings
     // Mặc định bật hết (mục 3.1 của 03_database_design.md).
     public string NotificationSettings { get; set; } = DefaultNotificationSettings;
 
+    /// <summary>Băm PBKDF2 của mã PIN 4 số dùng để mở hộp thoại đã ẩn; <c>null</c> nếu chưa thiết lập.</summary>
+    public string? HiddenChatPinHash { get; set; }
+
     public DateTimeOffset? UpdatedAt { get; set; }
 
     /// <summary>

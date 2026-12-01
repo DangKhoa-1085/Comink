@@ -53,6 +53,7 @@ public class MessageService : IMessageService
             {
                 m.UserId,
                 m.MutedUntil,
+                m.IsMarkedUnread,
                 DisplayName = m.UserId == currentUserId
                     ? (m.User.Profile != null ? m.User.Profile.DisplayName : m.User.UserName)
                     : null
@@ -192,6 +193,18 @@ public class MessageService : IMessageService
             return concurrentMessage is null
                 ? OperationResult<MessageSendResult>.Failure(ErrorCodes.InternalError)
                 : OperationResult<MessageSendResult>.Success(new MessageSendResult(concurrentMessage, false));
+        }
+
+        // Gửi tin mới → tự động xoá cờ đánh dấu chưa đọc thủ công (nếu có).
+        if (currentMember.IsMarkedUnread)
+        {
+            await _db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                 UPDATE conversation_members
+                 SET is_marked_unread = FALSE
+                 WHERE conversation_id = {conversationId} AND user_id = {currentUserId}
+                 """,
+                cancellationToken);
         }
 
         // Dựng DTO trực tiếp từ bộ nhớ (tin vừa tạo chắc chắn chưa có reactions hay forwardedFrom).
@@ -660,6 +673,16 @@ public class MessageService : IMessageService
             return OperationResult<MessageSendResult>.Failure(ErrorCodes.InternalError);
         }
 
+        await _db.Database.ExecuteSqlInterpolatedAsync(
+            $"""
+             UPDATE conversation_members
+             SET is_marked_unread = FALSE
+             WHERE conversation_id = {targetConversationId}
+               AND user_id = {currentUserId}
+               AND is_marked_unread = TRUE
+             """,
+            cancellationToken);
+
         var memberUserIds = await GetMemberUserIdsAsync(targetConversationId, cancellationToken);
         await _notifier.MessageCreatedAsync(targetConversationId, memberUserIds, dto, cancellationToken);
         await PushNewMessageAsync(targetConversationId, currentUserId, dto, cancellationToken);
@@ -698,13 +721,15 @@ public class MessageService : IMessageService
         // Cột đã hạ chữ thường khi tìm → mẫu cũng phải hạ chữ thường, nếu không "HOP" sẽ không khớp.
         var pattern = $"%{term.ToLowerInvariant()}%";
 
-        // Chỉ tin trong hội thoại người dùng CÒN là thành viên (yêu cầu roadmap) và chưa thu hồi.
+        // Chỉ tin trong hội thoại người dùng CÒN là thành viên (yêu cầu roadmap), chưa thu hồi
+        // và mới hơn mốc xoá lịch sử phía người dùng (ClearedAt).
         var baseQuery = from message in _db.Messages.AsNoTracking()
                         join member in _db.ConversationMembers.AsNoTracking()
                             on message.ConversationId equals member.ConversationId
                         where member.UserId == currentUserId
                               && member.LeftAt == null
                               && message.DeletedAt == null
+                              && (member.ClearedAt == null || message.CreatedAt > member.ClearedAt)
                         select message;
 
         if (conversationId is not null)
@@ -714,9 +739,11 @@ public class MessageService : IMessageService
         }
 
         // Gõ không dấu vẫn khớp: bỏ dấu + chữ thường ở CẢ cột và mẫu (quyết định D5).
-        baseQuery = baseQuery.Where(message => EF.Functions.Like(
-            CominkDbFunctions.ImmutableUnaccent(message.Content.ToLower()),
-            CominkDbFunctions.ImmutableUnaccent(pattern)));
+        baseQuery = baseQuery.Where(message =>
+            message.Content != null &&
+            EF.Functions.Like(
+                CominkDbFunctions.ImmutableUnaccent(message.Content.ToLower()),
+                CominkDbFunctions.ImmutableUnaccent(pattern)));
 
         if (decoded is not null)
         {
@@ -802,14 +829,17 @@ public class MessageService : IMessageService
         int limit,
         CancellationToken cancellationToken = default)
     {
-        if (!await IsMemberAsync(currentUserId, conversationId, cancellationToken))
+        var (isMember, clearedAt) = await GetMemberAccessAsync(currentUserId, conversationId, cancellationToken);
+        if (!isMember)
         {
             return OperationResult<MessageContextDto>.Failure(ErrorCodes.ConversationNotFound);
         }
 
         var target = await _db.Messages
             .AsNoTracking()
-            .Where(message => message.Id == messageId && message.ConversationId == conversationId)
+            .Where(message => message.Id == messageId &&
+                              message.ConversationId == conversationId &&
+                              (clearedAt == null || message.CreatedAt > clearedAt))
             .Select(message => new { message.Id, message.CreatedAt })
             .FirstOrDefaultAsync(cancellationToken);
 
@@ -826,6 +856,7 @@ public class MessageService : IMessageService
         var before = await _db.Messages
             .AsNoTracking()
             .Where(message => message.ConversationId == conversationId &&
+                              (clearedAt == null || message.CreatedAt > clearedAt) &&
                               (message.CreatedAt < target.CreatedAt ||
                                (message.CreatedAt == target.CreatedAt && message.Id.CompareTo(target.Id) < 0)))
             .OrderByDescending(message => message.CreatedAt)
@@ -847,6 +878,7 @@ public class MessageService : IMessageService
         var after = await _db.Messages
             .AsNoTracking()
             .Where(message => message.ConversationId == conversationId &&
+                              (clearedAt == null || message.CreatedAt > clearedAt) &&
                               (message.CreatedAt > target.CreatedAt ||
                                (message.CreatedAt == target.CreatedAt && message.Id.CompareTo(target.Id) > 0)))
             .OrderBy(message => message.CreatedAt)
@@ -873,7 +905,8 @@ public class MessageService : IMessageService
         int limit,
         CancellationToken cancellationToken = default)
     {
-        if (!await IsMemberAsync(currentUserId, conversationId, cancellationToken))
+        var (isMember, clearedAt) = await GetMemberAccessAsync(currentUserId, conversationId, cancellationToken);
+        if (!isMember)
         {
             return OperationResult<PagedList<MessageDto>>.Failure(ErrorCodes.ConversationNotFound);
         }
@@ -899,7 +932,8 @@ public class MessageService : IMessageService
 
             var newRows = await _db.Messages
                 .AsNoTracking()
-                .Where(m => m.ConversationId == conversationId)
+                .Where(m => m.ConversationId == conversationId &&
+                            (clearedAt == null || m.CreatedAt > clearedAt))
                 .Where(m => m.CreatedAt > afterCreatedAt ||
                             (m.CreatedAt == afterCreatedAt && m.Id.CompareTo(afterId) > 0))
                 .OrderBy(m => m.CreatedAt)
@@ -922,7 +956,8 @@ public class MessageService : IMessageService
 
         var query = _db.Messages
             .AsNoTracking()
-            .Where(m => m.ConversationId == conversationId);
+            .Where(m => m.ConversationId == conversationId &&
+                        (clearedAt == null || m.CreatedAt > clearedAt));
 
         if (before is not null)
         {
@@ -966,7 +1001,8 @@ public class MessageService : IMessageService
         string? resourceType = null,
         CancellationToken cancellationToken = default)
     {
-        if (!await IsMemberAsync(currentUserId, conversationId, cancellationToken))
+        var (isMember, clearedAt) = await GetMemberAccessAsync(currentUserId, conversationId, cancellationToken);
+        if (!isMember)
         {
             return OperationResult<PagedList<ConversationMediaItemDto>>.Failure(ErrorCodes.ConversationNotFound);
         }
@@ -988,6 +1024,7 @@ public class MessageService : IMessageService
             .AsNoTracking()
             .Where(m => m.ConversationId == conversationId &&
                         m.DeletedAt == null &&
+                        (clearedAt == null || m.CreatedAt > clearedAt) &&
                         m.Attachments.Any(a =>
                             a.Media.DeletedAt == null &&
                             (!typeFilter.HasValue || a.Media.ResourceType == typeFilter.Value)));
@@ -1071,6 +1108,20 @@ public class MessageService : IMessageService
 
         return OperationResult<PagedList<ConversationMediaItemDto>>.Success(
             new PagedList<ConversationMediaItemDto>(items, nextCursor, hasMore));
+    }
+
+    private async Task<(bool IsMember, DateTimeOffset? ClearedAt)> GetMemberAccessAsync(
+        Guid currentUserId,
+        Guid conversationId,
+        CancellationToken cancellationToken)
+    {
+        var member = await _db.ConversationMembers
+            .AsNoTracking()
+            .Where(m => m.ConversationId == conversationId && m.UserId == currentUserId && m.LeftAt == null)
+            .Select(m => new { m.ClearedAt })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return member is null ? (false, null) : (true, member.ClearedAt);
     }
 
     private Task<bool> IsMemberAsync(Guid currentUserId, Guid conversationId, CancellationToken cancellationToken) =>

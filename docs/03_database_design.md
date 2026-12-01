@@ -371,6 +371,7 @@ Dữ liệu khởi tạo (seed): hai role `User`, `Admin`; tài khoản admin đ
 | `show_online_status` | bool | NN, mặc định `true` **[NC]** |
 | `show_read_receipts` | bool | NN, mặc định `true` **[NC]** |
 | `notification_settings` | jsonb | Bật/tắt từng loại thông báo, mặc định bật hết |
+| `hidden_chat_pin_hash` | varchar(256) | Băm PBKDF2 của mã PIN 4 chữ số mở danh sách hội thoại đã ẩn (`null` = chưa đặt). Có từ migration `Messaging_AddConversationPreferences` |
 | `updated_at` | timestamptz | |
 
 #### `refresh_tokens` (quản lý phiên đăng nhập)
@@ -558,6 +559,11 @@ Khi chặn, backend xóa `friendships` và `follows` giữa hai người trong c
 | `last_read_message_id` | uuid | FK→messages `SET NULL`. Mốc **đã đọc** (xem ghi chú dưới). Có từ **M6** (NC GĐ 7) |
 | `last_read_at` | timestamptz | Cùng bộ với `last_read_message_id`; có từ **M6** (NC GĐ 7) |
 | `muted_until` | timestamptz | null = bật thông báo; thời điểm tương lai = đang tắt; mốc `9999-12-31T23:59:59Z` = tắt vĩnh viễn (không dùng `'infinity'` vì EF/Npgsql không đọc được vào `DateTimeOffset`). Có từ **M7** |
+| `pinned_at` | timestamptz | Thời điểm thành viên ghim hội thoại lên đầu danh sách (tối đa 5 cuộc/người); `null` nếu chưa ghim. Có từ `Messaging_AddConversationPreferences` |
+| `category` | varchar(32) | Thẻ phân loại riêng của thành viên (`CloseFriends`, `Work`, `Family`, `Study`, `Important`). Có từ `Messaging_AddConversationPreferences` |
+| `is_marked_unread` | bool | NN, mặc định `false`. Đánh dấu chưa đọc thủ công; tự tắt khi mở hội thoại hoặc gửi tin mới. Có từ `Messaging_AddConversationPreferences` |
+| `is_hidden` | bool | NN, mặc định `false`. Ẩn hội thoại khỏi danh sách chính (mở bằng mã PIN 4 số). Có từ `Messaging_AddConversationPreferences` |
+| `cleared_at` | timestamptz | Mốc xóa lịch sử hội thoại phía thành viên (`DELETE /api/conversations/{id}`); tin tạo `<= cleared_at` bị ẩn chỉ với thành viên đó. Có từ `Messaging_AddConversationPreferences` |
 
 > **Đã đọc:** lưu một mốc cho mỗi thành viên thay vì một dòng cho mỗi tin. Số tin chưa đọc = số tin có `(created_at, id)` lớn hơn tin mốc và `sender_id` khác chính người đó.
 
@@ -993,7 +999,7 @@ Chỉ tạo bảng khi cần, mỗi nhóm một migration riêng:
 | M5 | **FK `users.locked_by` → `users(id)` `ON DELETE SET NULL` + chỉ mục `users (locked_by)`** (migration `Admin_AddLockedByForeignKey`, GĐ 5). Cột quản trị trên `users` đã có sẵn từ M0. Khi làm NC: thêm hàng đợi kiểm duyệt `reports`, `audit_logs` | Quản trị cơ bản/nâng cao |
 | M6 | `conversation_members.last_read_message_id` (FK→`messages` `SET NULL`) + `last_read_at` + chỉ mục FK (migration `Messaging_AddReadMarkers`, GĐ 7 — Ưu tiên 1) | Nhắn tin **nâng cao**: đã gửi/đã đọc |
 | M7 | `messages.reply_to_message_id`, `forwarded_from_message_id` (FK→`messages` `SET NULL`), `edited_at`, `deleted_at`; `message_reactions`; `pinned_messages`; `conversation_members.muted_until`; chỉ mục GIN trigram cho tìm kiếm tin (migration `Messaging_AddMessageFeatures`, GĐ 7 — Ưu tiên 2) | Nhắn tin **nâng cao**: phản hồi/sửa/thu hồi/cảm xúc/ghim/chuyển tiếp/tìm kiếm/tắt thông báo |
-| N-x | Từng nhóm **nâng cao** khi làm tới: hashtags/saved_posts, reactions/pins/reply/forward/edit/search, `blocks`, albums, `daily_stats`, `banned_keywords`, cài đặt riêng tư và mute | Chỉ sau khi mức cơ bản của nhóm đó xong |
+| N-x | Từng nhóm **nâng cao** khi làm tới: hashtags/saved_posts, reactions/pins/reply/forward/edit/search, `blocks`, albums (`Social_AddAlbums`), tùy chọn hộp thoại chat (`Messaging_AddConversationPreferences`), `daily_stats`, `banned_keywords`, cài đặt riêng tư và mute | Chỉ sau khi mức cơ bản của nhóm đó xong |
 | Cuối | `ai_conversations`, `ai_messages`, `ai_usage_logs` | Sau khi các chức năng chính ổn định |
 
 ### 6.4. Môi trường và triển khai

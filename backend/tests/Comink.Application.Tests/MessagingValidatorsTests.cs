@@ -35,4 +35,39 @@ public class MessagingValidatorsTests
 
         Assert.True(validator.Validate(new AddGroupMembersRequest([Guid.CreateVersion7()])).IsValid);
     }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("CloseFriends", true)]
+    [InlineData("Important", true)]
+    [InlineData("Invalid", false)]
+    public void SetConversationCategoryValidator_KiemTraDanhMuc(string? category, bool expectedValid)
+    {
+        var validator = new SetConversationCategoryRequestValidator();
+        Assert.Equal(expectedValid, validator.Validate(new SetConversationCategoryRequest(category)).IsValid);
+    }
+
+    [Theory]
+    [InlineData(true, null, true)]
+    [InlineData(true, "1234", true)]
+    [InlineData(true, "12a", false)]
+    [InlineData(false, null, true)]
+    public void HideConversationValidator_KiemTraPinKhiCo(bool isHidden, string? pin, bool expectedValid)
+    {
+        var validator = new HideConversationRequestValidator();
+        Assert.Equal(expectedValid, validator.Validate(new HideConversationRequest(isHidden, pin)).IsValid);
+    }
+
+    [Theory]
+    [InlineData("0420", true)]
+    [InlineData("123", false)]
+    [InlineData("abcd", false)]
+    public void VerifyAndChangeHiddenPinValidators_YeuCau4ChuSo(string pin, bool expectedValid)
+    {
+        var verifyValidator = new VerifyHiddenPinRequestValidator();
+        Assert.Equal(expectedValid, verifyValidator.Validate(new VerifyHiddenPinRequest(pin)).IsValid);
+
+        var changeValidator = new ChangeHiddenPinRequestValidator();
+        Assert.Equal(expectedValid, changeValidator.Validate(new ChangeHiddenPinRequest("1234", pin)).IsValid);
+    }
 }

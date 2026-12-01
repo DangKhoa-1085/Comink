@@ -99,6 +99,13 @@ public class ConversationMemberConfiguration : IEntityTypeConfiguration<Conversa
 
         // Tắt thông báo từng cuộc (NC Ưu tiên 2, M7)
         builder.Property(m => m.MutedUntil);
+
+        // Tùy chọn hộp thoại chat theo từng người dùng (ghim, phân loại, đánh dấu chưa đọc, ẩn, xóa phía tôi)
+        builder.Property(m => m.PinnedAt);
+        builder.Property(m => m.Category).HasMaxLength(32);
+        builder.Property(m => m.IsMarkedUnread).IsRequired().HasDefaultValue(false);
+        builder.Property(m => m.IsHidden).IsRequired().HasDefaultValue(false);
+        builder.Property(m => m.ClearedAt);
     }
 }
 

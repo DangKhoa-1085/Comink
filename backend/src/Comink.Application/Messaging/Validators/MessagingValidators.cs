@@ -159,3 +159,61 @@ public class MuteConversationRequestValidator : AbstractValidator<MuteConversati
             .WithMessage("Duration phải là Off, OneHour, EightHours, OneWeek hoặc Forever.");
     }
 }
+
+/// <summary>Kiểm tra yêu cầu gán/bỏ thẻ phân loại hội thoại.</summary>
+public class SetConversationCategoryRequestValidator : AbstractValidator<SetConversationCategoryRequest>
+{
+    public SetConversationCategoryRequestValidator()
+    {
+        RuleFor(x => x.Category)
+            .Must(ConversationRules.IsValidCategory)
+            .WithMessage("Category không hợp lệ.");
+    }
+}
+
+/// <summary>Kiểm tra yêu cầu ẩn/bỏ ẩn hội thoại (PIN 4 số nếu có).</summary>
+public class HideConversationRequestValidator : AbstractValidator<HideConversationRequest>
+{
+    public HideConversationRequestValidator()
+    {
+        RuleFor(x => x.Pin)
+            .Must(ConversationRules.IsValidHiddenPin)
+            .When(x => !string.IsNullOrEmpty(x.Pin))
+            .WithMessage("Mã PIN phải gồm đúng 4 chữ số.");
+    }
+}
+
+/// <summary>Kiểm tra yêu cầu xác thực mã PIN hộp thoại ẩn.</summary>
+public class VerifyHiddenPinRequestValidator : AbstractValidator<VerifyHiddenPinRequest>
+{
+    public VerifyHiddenPinRequestValidator()
+    {
+        RuleFor(x => x.Pin)
+            .Cascade(CascadeMode.Stop)
+            .NotEmpty()
+            .WithMessage("Mã PIN là bắt buộc.")
+            .Must(ConversationRules.IsValidHiddenPin)
+            .WithMessage("Mã PIN phải gồm đúng 4 chữ số.");
+    }
+}
+
+/// <summary>Kiểm tra yêu cầu đổi mã PIN hộp thoại ẩn.</summary>
+public class ChangeHiddenPinRequestValidator : AbstractValidator<ChangeHiddenPinRequest>
+{
+    public ChangeHiddenPinRequestValidator()
+    {
+        RuleFor(x => x.CurrentPin)
+            .Cascade(CascadeMode.Stop)
+            .NotEmpty()
+            .WithMessage("Mã PIN hiện tại là bắt buộc.")
+            .Must(ConversationRules.IsValidHiddenPin)
+            .WithMessage("Mã PIN hiện tại phải gồm đúng 4 chữ số.");
+
+        RuleFor(x => x.NewPin)
+            .Cascade(CascadeMode.Stop)
+            .NotEmpty()
+            .WithMessage("Mã PIN mới là bắt buộc.")
+            .Must(ConversationRules.IsValidHiddenPin)
+            .WithMessage("Mã PIN mới phải gồm đúng 4 chữ số.");
+    }
+}

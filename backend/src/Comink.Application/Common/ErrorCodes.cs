@@ -86,6 +86,16 @@ public static class ErrorCodes
     /// <summary>Khoá cảm xúc không thuộc danh mục cho phép.</summary>
     public const string MessageReactionInvalid = "MESSAGE_REACTION_INVALID";
 
+    // --- Tùy chọn hộp thoại chat (Ghim / Ẩn PIN) ---
+    /// <summary>Đã ghim đủ số hội thoại tối đa.</summary>
+    public const string ConversationPinLimitReached = "CONVERSATION_PIN_LIMIT_REACHED";
+
+    /// <summary>Chưa nhập hoặc chưa thiết lập mã PIN 4 số cho hộp thoại ẩn.</summary>
+    public const string HiddenChatPinRequired = "HIDDEN_CHAT_PIN_REQUIRED";
+
+    /// <summary>Mã PIN mở hộp thoại ẩn không đúng.</summary>
+    public const string HiddenChatPinInvalid = "HIDDEN_CHAT_PIN_INVALID";
+
     // --- Cuộc gọi (Giai đoạn 4) — docs/05_api_contract.md mục 9.7 ---
     public const string CallNotFound = "CALL_NOT_FOUND";
     public const string CallAlreadyActive = "CALL_ALREADY_ACTIVE";

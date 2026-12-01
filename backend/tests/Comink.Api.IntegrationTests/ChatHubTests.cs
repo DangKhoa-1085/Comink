@@ -116,6 +116,10 @@ public class ChatHubTests
             Guid currentUserId, string? cursor, int limit, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<OperationResult<PagedList<ConversationSummaryDto>>> GetMyConversationsAsync(
+            Guid currentUserId, string? cursor, int limit, string? category, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task<OperationResult<ConversationDto>> GetByIdAsync(
             Guid currentUserId, Guid conversationId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
@@ -140,6 +144,39 @@ public class ChatHubTests
             throw new NotSupportedException();
 
         public Task<OperationResult<bool>> LeaveGroupAsync(
+            Guid currentUserId, Guid conversationId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<OperationResult<ConversationPreferenceDto>> SetPinAsync(
+            Guid currentUserId, Guid conversationId, bool isPinned, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<OperationResult<ConversationPreferenceDto>> SetCategoryAsync(
+            Guid currentUserId, Guid conversationId, string? category, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<OperationResult<ConversationPreferenceDto>> SetUnreadAsync(
+            Guid currentUserId, Guid conversationId, bool isUnread, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<OperationResult<ConversationPreferenceDto>> SetHiddenAsync(
+            Guid currentUserId, Guid conversationId, bool isHidden, string? pin,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<OperationResult<HiddenPinStatusDto>> GetHiddenStatusAsync(
+            Guid currentUserId, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<OperationResult<IReadOnlyList<ConversationSummaryDto>>> GetHiddenConversationsAsync(
+            Guid currentUserId, string pin, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<OperationResult<bool>> ChangeHiddenPinAsync(
+            Guid currentUserId, string currentPin, string newPin, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
+        public Task<OperationResult<bool>> DeleteForMeAsync(
             Guid currentUserId, Guid conversationId, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
     }
