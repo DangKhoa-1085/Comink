@@ -386,6 +386,18 @@ Người dùng thường theo dõi tài khoản Admin → `404 NOT_FOUND` (ẩn 
 `follower_count` (người được theo dõi) và `following_count` (người theo dõi) cập nhật cùng transaction.
 Vì bảng `follows` không có cột id riêng, con trỏ phân trang dùng `(created_at, user_id)`.
 
+### 7.3b. Chặn người dùng (NC Bảo mật) — `/api/blocks`
+
+| Method | Đường dẫn | Mục đích |
+|---|---|---|
+| `POST` | `/api/blocks/{userId}` | Chặn người dùng → `204 No Content` (idempotent; xóa `friendships` & `follows` 2 chiều cùng transaction) |
+| `DELETE` | `/api/blocks/{userId}` | Bỏ chặn → `204 No Content` (idempotent; trở về người lạ, không tự kết bạn lại) |
+| `GET` | `/api/blocks?cursor=&limit=20` | Danh sách người tôi đang chặn (`PagedList<BlockedUserDto>`) |
+
+- `BlockedUserDto`: `{ id, userName, displayName, avatarUrl, blockedAt }`.
+- `RelationshipDto` bổ sung `isBlockedByMe`, `isBlockingMe`; `ConversationDto` bổ sung `isBlockedByMe`, `isBlockedByPeer`.
+- Quy tắc chặn 2 chiều: ẩn khỏi tìm kiếm người dùng, lọc bài viết/album/Locket/bình luận, người bị chặn xem hồ sơ nhận `404 NOT_FOUND`, khóa gửi lời mời kết bạn / theo dõi (`403 SOCIAL_USER_BLOCKED`), khóa mở chat / gửi tin / chuyển tiếp / bắt đầu cuộc gọi 1–1 (`403 MESSAGING_USER_BLOCKED`). Tự chặn → `400 SOCIAL_CANNOT_BLOCK_SELF`; chặn tài khoản Admin → `404 NOT_FOUND`.
+
 ### 7.4. Bài viết, bảng tin — ✅ đã cài đặt
 
 | Method | Đường dẫn | Mục đích |

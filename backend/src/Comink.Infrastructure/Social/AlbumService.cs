@@ -26,6 +26,12 @@ public class AlbumService : IAlbumService
         CancellationToken cancellationToken = default)
     {
         var isOwner = viewerId == targetUserId;
+        if (!isOwner &&
+            await SocialLookup.IsBlockedEitherWayAsync(_db, viewerId, targetUserId, cancellationToken))
+        {
+            return OperationResult<IReadOnlyList<AlbumSummaryDto>>.Success([]);
+        }
+
         var isFriend = !isOwner && await SocialLookup.AreFriendsAsync(_db, viewerId, targetUserId, cancellationToken);
 
         var query = _db.Albums
@@ -386,6 +392,11 @@ public class AlbumService : IAlbumService
         if (viewerId == album.OwnerId)
         {
             return true;
+        }
+
+        if (await SocialLookup.IsBlockedEitherWayAsync(_db, viewerId, album.OwnerId, cancellationToken))
+        {
+            return false;
         }
 
         return album.Visibility switch

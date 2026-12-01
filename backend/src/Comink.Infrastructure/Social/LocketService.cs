@@ -145,9 +145,12 @@ public class LocketService : ILocketService
                 .Where(f => f.Status == FriendshipStatus.Accepted && f.AddresseeId == currentUserId)
                 .Select(f => f.RequesterId));
 
+        var blockedIds = SocialLookup.BlockedUserIdsEitherWay(_db, currentUserId);
+
         var query = _db.LocketMoments
             .AsNoTracking()
             .Where(m => m.DeletedAt == null && m.ExpiresAt > now)
+            .Where(m => !blockedIds.Contains(m.AuthorId))
             .Where(m => m.AuthorId == currentUserId
                         || (friendIdsQuery.Contains(m.AuthorId)
                             && (m.AudienceType == LocketAudience.AllFriends
@@ -399,6 +402,11 @@ public class LocketService : ILocketService
         if (viewerId == moment.AuthorId)
         {
             return true;
+        }
+
+        if (await SocialLookup.IsBlockedEitherWayAsync(_db, viewerId, moment.AuthorId, cancellationToken))
+        {
+            return false;
         }
 
         var isFriend = await SocialLookup.AreFriendsAsync(_db, viewerId, moment.AuthorId, cancellationToken);

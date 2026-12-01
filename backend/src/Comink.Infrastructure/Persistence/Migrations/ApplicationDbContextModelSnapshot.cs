@@ -382,6 +382,32 @@ namespace Comink.Infrastructure.Persistence.Migrations
                     b.ToTable("album_items", (string)null);
                 });
 
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.Block", b =>
+                {
+                    b.Property<Guid>("BlockerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("blocker_id");
+
+                    b.Property<Guid>("BlockedId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("blocked_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.HasKey("BlockerId", "BlockedId")
+                        .HasName("pk_blocks");
+
+                    b.HasIndex("BlockedId")
+                        .HasDatabaseName("ix_blocks_blocked_id");
+
+                    b.ToTable("blocks", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_blocks_not_self", "blocker_id <> blocked_id");
+                        });
+                });
+
             modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.Call", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1740,6 +1766,27 @@ namespace Comink.Infrastructure.Persistence.Migrations
                     b.Navigation("Album");
 
                     b.Navigation("Media");
+                });
+
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.Block", b =>
+                {
+                    b.HasOne("Comink.Infrastructure.Identity.ApplicationUser", "Blocked")
+                        .WithMany()
+                        .HasForeignKey("BlockedId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_blocks_users_blocked_id");
+
+                    b.HasOne("Comink.Infrastructure.Identity.ApplicationUser", "Blocker")
+                        .WithMany()
+                        .HasForeignKey("BlockerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_blocks_users_blocker_id");
+
+                    b.Navigation("Blocked");
+
+                    b.Navigation("Blocker");
                 });
 
             modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.Call", b =>

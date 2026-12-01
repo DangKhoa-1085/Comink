@@ -106,6 +106,17 @@ export interface Relationship {
   friendship: 'None' | 'OutgoingPending' | 'IncomingPending' | 'Friends'
   following: boolean
   followedBy: boolean
+  isBlockedByMe?: boolean
+  isBlockingMe?: boolean
+}
+
+/** Tài khoản nằm trong danh sách đã chặn của người dùng. */
+export interface BlockedUser {
+  id: string
+  userName: string
+  displayName: string
+  avatarUrl: string | null
+  blockedAt: string
 }
 
 /** Thông tin rút gọn của một người dùng. */

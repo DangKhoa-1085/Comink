@@ -50,6 +50,23 @@ internal static class SocialLookup
             .Select(f => f.FollowerId)
             .ToListAsync(cancellationToken);
 
+        var blocks = await db.Blocks
+            .AsNoTracking()
+            .Where(b =>
+                (b.BlockerId == viewerId && ids.Contains(b.BlockedId)) ||
+                (b.BlockedId == viewerId && ids.Contains(b.BlockerId)))
+            .Select(b => new { b.BlockerId, b.BlockedId })
+            .ToListAsync(cancellationToken);
+
+        var blockedByMeSet = blocks
+            .Where(b => b.BlockerId == viewerId)
+            .Select(b => b.BlockedId)
+            .ToHashSet();
+        var blockingMeSet = blocks
+            .Where(b => b.BlockedId == viewerId)
+            .Select(b => b.BlockerId)
+            .ToHashSet();
+
         var followingSet = followingIds.ToHashSet();
         var followedBySet = followedByIds.ToHashSet();
 
@@ -70,7 +87,9 @@ internal static class SocialLookup
             result[targetId] = new RelationshipDto(
                 relation,
                 followingSet.Contains(targetId),
-                followedBySet.Contains(targetId));
+                followedBySet.Contains(targetId),
+                blockedByMeSet.Contains(targetId),
+                blockingMeSet.Contains(targetId));
         }
 
         return result;
@@ -150,5 +169,75 @@ internal static class SocialLookup
         }
 
         return result;
+    }
+
+    /// <summary>Kiểm tra một trong hai người đã chặn người kia chưa.</summary>
+    public static Task<bool> IsBlockedEitherWayAsync(
+        ApplicationDbContext db,
+        Guid firstUserId,
+        Guid secondUserId,
+        CancellationToken cancellationToken) =>
+        db.Blocks
+            .AsNoTracking()
+            .AnyAsync(
+                b => (b.BlockerId == firstUserId && b.BlockedId == secondUserId) ||
+                     (b.BlockerId == secondUserId && b.BlockedId == firstUserId),
+                cancellationToken);
+
+    /// <summary>Kiểm tra chi tiết ai đang chặn ai giữa hai người dùng.</summary>
+    public static async Task<(bool IsBlockedByMe, bool IsBlockingMe)> GetBlockPairAsync(
+        ApplicationDbContext db,
+        Guid currentUserId,
+        Guid targetUserId,
+        CancellationToken cancellationToken)
+    {
+        var rows = await db.Blocks
+            .AsNoTracking()
+            .Where(b => (b.BlockerId == currentUserId && b.BlockedId == targetUserId) ||
+                        (b.BlockerId == targetUserId && b.BlockedId == currentUserId))
+            .Select(b => new { b.BlockerId, b.BlockedId })
+            .ToListAsync(cancellationToken);
+
+        return (
+            rows.Any(b => b.BlockerId == currentUserId && b.BlockedId == targetUserId),
+            rows.Any(b => b.BlockerId == targetUserId && b.BlockedId == currentUserId));
+    }
+
+    /// <summary>Tập ID người dùng đang có quan hệ chặn 2 chiều với <paramref name="userId"/> (dịch sang SQL).</summary>
+    public static IQueryable<Guid> BlockedUserIdsEitherWay(ApplicationDbContext db, Guid userId) =>
+        db.Blocks
+            .AsNoTracking()
+            .Where(b => b.BlockerId == userId)
+            .Select(b => b.BlockedId)
+            .Union(db.Blocks
+                .AsNoTracking()
+                .Where(b => b.BlockedId == userId)
+                .Select(b => b.BlockerId));
+
+    /// <summary>Kiểm tra hội thoại 1–1 có thành viên nào đang chặn người còn lại hay không.</summary>
+    public static async Task<bool> IsDirectConversationBlockedAsync(
+        ApplicationDbContext db,
+        Guid conversationId,
+        CancellationToken cancellationToken)
+    {
+        var conv = await db.Conversations
+            .AsNoTracking()
+            .Where(c => c.Id == conversationId)
+            .Select(c => new
+            {
+                c.Type,
+                MemberIds = c.Members
+                    .Where(m => m.LeftAt == null)
+                    .Select(m => m.UserId)
+                    .ToList()
+            })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (conv is null || conv.Type != ConversationType.Direct || conv.MemberIds.Count < 2)
+        {
+            return false;
+        }
+
+        return await IsBlockedEitherWayAsync(db, conv.MemberIds[0], conv.MemberIds[1], cancellationToken);
     }
 }

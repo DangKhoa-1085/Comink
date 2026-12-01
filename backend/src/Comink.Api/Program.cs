@@ -340,6 +340,7 @@ try
     app.MapAdminEndpoints();
     app.MapFriendshipEndpoints();
     app.MapFollowEndpoints();
+    app.MapBlockEndpoints();
     app.MapPostEndpoints();
     app.MapCommentEndpoints();
     app.MapMediaEndpoints();

@@ -152,7 +152,9 @@ public record ConversationDto(
     DateTimeOffset? PinnedAt = null,
     string? Category = null,
     bool IsMarkedUnread = false,
-    bool IsHidden = false);
+    bool IsHidden = false,
+    bool IsBlockedByMe = false,
+    bool IsBlockedByPeer = false);
 
 /// <summary>Người còn lại trong hội thoại 1–1 (dùng cho danh sách hội thoại).</summary>
 public record ConversationPeerDto(
@@ -199,7 +201,9 @@ public record ConversationSummaryDto(
     DateTimeOffset? PinnedAt = null,
     string? Category = null,
     bool IsMarkedUnread = false,
-    bool IsHidden = false);
+    bool IsHidden = false,
+    bool IsBlockedByMe = false,
+    bool IsBlockedByPeer = false);
 
 /// <summary>Một phương tiện hoặc tệp đã gửi trong hội thoại (dùng cho mục Ảnh/Video/Tài liệu đã gửi).</summary>
 public record ConversationMediaItemDto(

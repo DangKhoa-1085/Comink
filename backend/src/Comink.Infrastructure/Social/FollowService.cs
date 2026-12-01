@@ -37,6 +37,11 @@ public class FollowService : IFollowService
             return OperationResult<bool>.Failure(ErrorCodes.NotFound);
         }
 
+        if (await SocialLookup.IsBlockedEitherWayAsync(_db, currentUserId, targetUserId, cancellationToken))
+        {
+            return OperationResult<bool>.Failure(ErrorCodes.SocialUserBlocked);
+        }
+
         var alreadyFollowing = await _db.Follows
             .AsNoTracking()
             .AnyAsync(f => f.FollowerId == currentUserId && f.FolloweeId == targetUserId, cancellationToken);
@@ -120,14 +125,21 @@ public class FollowService : IFollowService
             return OperationResult<PagedList<UserSummaryDto>>.Failure(ErrorCodes.NotFound);
         }
 
+        if (targetUserId != currentUserId &&
+            await SocialLookup.IsBlockedEitherWayAsync(_db, currentUserId, targetUserId, cancellationToken))
+        {
+            return OperationResult<PagedList<UserSummaryDto>>.Failure(ErrorCodes.NotFound);
+        }
+
         var pageSize = SocialPaging.Normalize(limit);
         var decoded = CursorCodec.TryDecode(cursor);
+        var blockedIds = SocialLookup.BlockedUserIdsEitherWay(_db, currentUserId);
 
         // Bảng follows không có cột id riêng: con trỏ dùng (created_at, user_id của phía còn lại).
         var query = _db.Follows.AsNoTracking();
         query = followers
-            ? query.Where(f => f.FolloweeId == targetUserId)
-            : query.Where(f => f.FollowerId == targetUserId);
+            ? query.Where(f => f.FolloweeId == targetUserId && !blockedIds.Contains(f.FollowerId))
+            : query.Where(f => f.FollowerId == targetUserId && !blockedIds.Contains(f.FolloweeId));
 
         if (decoded is not null)
         {

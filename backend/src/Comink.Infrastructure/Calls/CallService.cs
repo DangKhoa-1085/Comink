@@ -74,6 +74,11 @@ public class CallService : ICallService
             return OperationResult<CallDto>.Failure(ErrorCodes.ValidationFailed);
         }
 
+        if (await SocialLookup.IsDirectConversationBlockedAsync(_db, conversationId, cancellationToken))
+        {
+            return OperationResult<CallDto>.Failure(ErrorCodes.MessagingUserBlocked);
+        }
+
         // Mỗi hội thoại chỉ một cuộc gọi đang diễn ra (chống rò rỉ room).
         var hasActiveCall = await _db.Calls
             .AsNoTracking()

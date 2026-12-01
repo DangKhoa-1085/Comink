@@ -249,9 +249,12 @@ public class PostService : IPostService
             .Where(f => f.FollowerId == currentUserId)
             .Select(f => f.FolloweeId);
 
+        var blockedIds = SocialLookup.BlockedUserIdsEitherWay(_db, currentUserId);
+
         var query = _db.Posts
             .AsNoTracking()
             .Where(p => p.DeletedAt == null && p.Status == ContentStatus.Active)
+            .Where(p => !blockedIds.Contains(p.AuthorId))
             .Where(p => p.AuthorId == currentUserId
                         || friendIds.Contains(p.AuthorId)
                         || followingIds.Contains(p.AuthorId))
@@ -296,10 +299,16 @@ public class PostService : IPostService
             return OperationResult<PagedList<PostDto>>.Failure(ErrorCodes.NotFound);
         }
 
+        var isSelf = currentUserId == targetUserId;
+        if (!isSelf &&
+            await SocialLookup.IsBlockedEitherWayAsync(_db, currentUserId, targetUserId, cancellationToken))
+        {
+            return OperationResult<PagedList<PostDto>>.Success(new PagedList<PostDto>([], null, false));
+        }
+
         var pageSize = SocialPaging.Normalize(limit);
         var decoded = CursorCodec.TryDecode(cursor);
         var areFriends = await SocialLookup.AreFriendsAsync(_db, currentUserId, targetUserId, cancellationToken);
-        var isSelf = currentUserId == targetUserId;
 
         var query = _db.Posts
             .AsNoTracking()
