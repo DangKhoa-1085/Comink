@@ -75,4 +75,19 @@ public static class ConversationRules
         // Cùng thời điểm (hiếm khi xảy ra nhưng vẫn có): so id, UUIDv7 tăng dần theo thời gian.
         return currentMessageId is null || messageId.CompareTo(currentMessageId.Value) > 0;
     }
+
+    /// <summary>Số hội thoại tối đa một người dùng được ghim lên đầu danh sách.</summary>
+    public const int MaxPinnedConversations = 5;
+
+    /// <summary>Danh sách thẻ phân loại hội thoại được hỗ trợ.</summary>
+    public static readonly IReadOnlyList<string> AllowedCategories =
+        ["CloseFriends", "Work", "Family", "Study", "Important"];
+
+    /// <summary>Kiểm tra thẻ phân loại hợp lệ (null = bỏ phân loại).</summary>
+    public static bool IsValidCategory(string? category) =>
+        category is null || AllowedCategories.Contains(category, StringComparer.Ordinal);
+
+    /// <summary>Mã PIN mở hội thoại ẩn gồm đúng 4 chữ số ASCII.</summary>
+    public static bool IsValidHiddenPin(string? pin) =>
+        !string.IsNullOrEmpty(pin) && pin.Length == 4 && pin.All(char.IsAsciiDigit);
 }

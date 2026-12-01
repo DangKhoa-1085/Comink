@@ -159,6 +159,7 @@ function ChatPageView() {
   const prevLastMessageIdRef = useRef<string | undefined>(undefined)
   const isNearBottomRef = useRef(true)
   const isFetchingOlderRef = useRef(false)
+  const clearedManualUnreadRef = useRef<string | null>(null)
 
   const conversationQuery = useQuery({
     queryKey: ['conversation', conversationId],
@@ -397,6 +398,30 @@ function ChatPageView() {
       void markRead(lastMessageId)
     }
   }, [lastMessageId, markRead])
+
+  // Khi mở cuộc trò chuyện được đánh dấu chưa đọc thủ công (kể cả unreadCount = 0) → tự xóa cờ.
+  const isMarkedUnread = conversationQuery.data?.isMarkedUnread ?? false
+  useEffect(() => {
+    if (
+      conversationId &&
+      isMarkedUnread &&
+      document.visibilityState === 'visible' &&
+      clearedManualUnreadRef.current !== conversationId
+    ) {
+      clearedManualUnreadRef.current = conversationId
+      void conversationsApi
+        .setUnread(conversationId, false)
+        .then(() => {
+          void queryClient.invalidateQueries({ queryKey: ['conversations'] })
+          void queryClient.invalidateQueries({ queryKey: ['conversation', conversationId] })
+        })
+        .catch(() => {
+          if (clearedManualUnreadRef.current === conversationId) {
+            clearedManualUnreadRef.current = null
+          }
+        })
+    }
+  }, [conversationId, isMarkedUnread, queryClient])
 
   // Quay lại tab sau khi tab bị ẩn → đánh dấu các tin đến trong lúc ẩn.
   useEffect(() => {

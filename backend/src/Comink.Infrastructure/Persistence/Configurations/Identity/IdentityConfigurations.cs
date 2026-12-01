@@ -113,6 +113,8 @@ public class UserSettingsConfiguration : IEntityTypeConfiguration<UserSettings>
             .HasColumnType("jsonb")
             .IsRequired()
             .HasDefaultValue(UserSettings.DefaultNotificationSettings);
+
+        builder.Property(s => s.HiddenChatPinHash).HasMaxLength(256);
     }
 }
 

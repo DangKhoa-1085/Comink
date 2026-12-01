@@ -854,6 +854,25 @@ Tin gốc bị thu hồi **sau đó** vẫn trả `replyTo` với `isDeleted = t
   `{ mediaId, messageId, senderId, senderDisplayName, url, thumbnailUrl, width, height, createdAt, resourceType, mimeType, originalFilename, sizeBytes, durationSeconds }`.
 - Tự động bỏ qua tin nhắn đã thu hồi (`deleted_at IS NOT NULL`) hoặc tệp đã xóa mềm.
 
+### 8.25. Tùy chọn hộp thoại chat theo từng người dùng (Ghim, Phân loại, Chưa đọc, Ẩn PIN, Xóa phía tôi)
+
+Mọi trạng thái dưới đây lưu riêng trên từng thành viên (`conversation_members`, mã PIN lưu băm trên `user_settings.hidden_chat_pin_hash`), **không** ảnh hưởng tới người đối thoại hay thành viên khác trong nhóm.
+
+| Method | Đường dẫn | Body | Kết quả |
+|---|---|---|---|
+| `GET` | `/api/conversations?category=&cursor=&limit=` | — | Thêm `category` tuỳ chọn (`CloseFriends`, `Work`, `Family`, `Study`, `Important`); loại bỏ cuộc `isHidden=true` và cuộc đã xóa mà chưa có tin mới (`LastMessageAt <= ClearedAt`); đưa hội thoại đã ghim lên đầu trang 1 |
+| `PUT` | `/api/conversations/{id}/pin` | `{ "isPinned": bool }` | `200 ConversationPreferenceDto` (tối đa **5** cuộc ghim/người; vượt → `400 CONVERSATION_PIN_LIMIT_REACHED`) |
+| `PUT` | `/api/conversations/{id}/category` | `{ "category": string \| null }` | `200 ConversationPreferenceDto` |
+| `PUT` | `/api/conversations/{id}/unread` | `{ "isUnread": bool }` | `200 ConversationPreferenceDto` (khi `isUnread=false`, đồng thời đẩy mốc đã đọc tới tin mới nhất) |
+| `PUT` | `/api/conversations/{id}/hide` | `{ "isHidden": bool, "pin"?: "1234" }` | `200 ConversationPreferenceDto` (lần đầu ẩn bắt buộc truyền `pin` gồm 4 chữ số ASCII; thiếu → `400 HIDDEN_CHAT_PIN_REQUIRED`) |
+| `GET` | `/api/conversations/hidden/status` | — | `200 HiddenPinStatusDto`: `{ hasPin, hiddenCount }` |
+| `POST` | `/api/conversations/hidden/unlock` | `{ "pin": "1234" }` | `200 ConversationSummaryDto[]` (sai PIN → `403 HIDDEN_CHAT_PIN_INVALID`; chưa đặt PIN → `400 HIDDEN_CHAT_PIN_REQUIRED`) |
+| `PUT` | `/api/conversations/hidden/pin` | `{ "currentPin": "1234", "newPin": "5678" }` | `204 No Content` |
+| `DELETE` | `/api/conversations/{id}` | — | `204 No Content` — đặt `cleared_at` cho riêng người gọi, gỡ ghim/chưa đọc/ẩn; tin tạo `<= cleared_at` bị ẩn ở lịch sử, ngữ cảnh, media, tìm kiếm và số chưa đọc cho tới khi có tin mới hơn |
+
+- `ConversationDto` và `ConversationSummaryDto` bổ sung các trường: `isPinned`, `pinnedAt`, `category`, `isMarkedUnread`, `isHidden`.
+- Lỗi bổ sung: `CONVERSATION_PIN_LIMIT_REACHED` (400), `HIDDEN_CHAT_PIN_REQUIRED` (400), `HIDDEN_CHAT_PIN_INVALID` (403).
+
 ---
 
 ## 9. Gọi trực tuyến (Giai đoạn 4)

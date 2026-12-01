@@ -8,6 +8,7 @@ using Comink.Infrastructure.Identity;
 using Comink.Infrastructure.Persistence;
 using Comink.Infrastructure.Persistence.Entities;
 using Comink.Infrastructure.Social;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Comink.Infrastructure.Messaging;
@@ -18,6 +19,8 @@ namespace Comink.Infrastructure.Messaging;
 /// </summary>
 public class ConversationService : IConversationService
 {
+    private static readonly PasswordHasher<string> HiddenPinHasher = new();
+
     private readonly ApplicationDbContext _db;
     private readonly IPresenceService _presence;
     private readonly IChatNotifier _notifier;
@@ -204,12 +207,26 @@ public class ConversationService : IConversationService
     }
 
     /// <inheritdoc />
+    public Task<OperationResult<PagedList<ConversationSummaryDto>>> GetMyConversationsAsync(
+        Guid currentUserId,
+        string? cursor,
+        int limit,
+        CancellationToken cancellationToken = default) =>
+        GetMyConversationsAsync(currentUserId, cursor, limit, category: null, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<OperationResult<PagedList<ConversationSummaryDto>>> GetMyConversationsAsync(
         Guid currentUserId,
         string? cursor,
         int limit,
+        string? category,
         CancellationToken cancellationToken = default)
     {
+        if (!ConversationRules.IsValidCategory(category))
+        {
+            return OperationResult<PagedList<ConversationSummaryDto>>.Failure(ErrorCodes.ValidationFailed);
+        }
+
         var pageSize = Math.Clamp(limit, 1, 50);
         var decoded = CursorCodec.TryDecode(cursor);
         if (cursor is not null && decoded is null)
@@ -217,52 +234,107 @@ public class ConversationService : IConversationService
             return OperationResult<PagedList<ConversationSummaryDto>>.Failure(ErrorCodes.MessageInvalidCursor);
         }
 
-        // Hội thoại chưa có tin dùng created_at làm khoá sắp xếp để không có NULL trong con trỏ.
-        // Chỉ liệt kê chat 1–1 và nhóm (quyết định D6: không còn hội thoại nhóm "ẩn").
-        var baseQuery = _db.Conversations
-            .AsNoTracking()
-            .Where(c => c.Members.Any(m => m.UserId == currentUserId && m.LeftAt == null) &&
-                        (c.Type == ConversationType.Direct || c.Type == ConversationType.Group));
+        // Lọc theo từng thành viên hiện tại: chưa rời nhóm, không bị ẩn, thoả thẻ phân loại & mốc ClearedAt.
+        // Giữ projection sang record ở bước cuối cùng để EF Core dịch toàn bộ WHERE/ORDER BY sang SQL.
+        var baseQuery =
+            from c in _db.Conversations.AsNoTracking()
+            join m in _db.ConversationMembers.AsNoTracking()
+                on c.Id equals m.ConversationId
+            where m.UserId == currentUserId
+                  && m.LeftAt == null
+                  && !m.IsHidden
+                  && (c.Type == ConversationType.Direct || c.Type == ConversationType.Group)
+                  && (category == null || m.Category == category)
+                  && (m.ClearedAt == null || (c.LastMessageAt != null && c.LastMessageAt > m.ClearedAt))
+            select new { Conversation = c, Member = m };
 
+        List<ConversationListRow> pinnedRows = [];
+        if (decoded is null)
+        {
+            // Trang đầu: đưa các hội thoại đã ghim lên đầu danh sách (tối đa 5 cuộc).
+            pinnedRows = await baseQuery
+                .Where(x => x.Member.PinnedAt != null)
+                .OrderByDescending(x => x.Member.PinnedAt)
+                .ThenByDescending(x => x.Conversation.Id)
+                .Select(x => new ConversationListRow(
+                    x.Conversation.Id,
+                    x.Conversation.Type,
+                    x.Conversation.Title,
+                    x.Conversation.AvatarUrl,
+                    x.Conversation.LastMessageId,
+                    x.Conversation.LastMessageAt,
+                    x.Conversation.CreatedAt,
+                    x.Member.MutedUntil,
+                    x.Member.PinnedAt,
+                    x.Member.Category,
+                    x.Member.IsMarkedUnread,
+                    x.Member.IsHidden,
+                    x.Member.ClearedAt))
+                .ToListAsync(cancellationToken);
+        }
+
+        var nonPinnedQuery = baseQuery.Where(x => x.Member.PinnedAt == null);
         if (decoded is not null)
         {
             var cursorKey = decoded.Value.CreatedAt;
             var cursorId = decoded.Value.Id;
-            baseQuery = baseQuery.Where(c =>
-                (c.LastMessageAt ?? c.CreatedAt) < cursorKey ||
-                ((c.LastMessageAt ?? c.CreatedAt) == cursorKey && c.Id.CompareTo(cursorId) < 0));
+            nonPinnedQuery = nonPinnedQuery.Where(x =>
+                (x.Conversation.LastMessageAt ?? x.Conversation.CreatedAt) < cursorKey ||
+                ((x.Conversation.LastMessageAt ?? x.Conversation.CreatedAt) == cursorKey &&
+                 x.Conversation.Id.CompareTo(cursorId) < 0));
         }
 
-        var rows = await baseQuery
-            .OrderByDescending(c => c.LastMessageAt ?? c.CreatedAt)
-            .ThenByDescending(c => c.Id)
-            .Take(pageSize + 1)
-            .Select(c => new
-            {
-                c.Id,
-                c.Type,
-                c.Title,
-                c.AvatarUrl,
-                c.LastMessageId,
-                c.LastMessageAt,
-                c.CreatedAt
-            })
+        var remainingTake = decoded is null
+            ? Math.Max(1, pageSize - pinnedRows.Count)
+            : pageSize;
+
+        var nonPinnedRows = await nonPinnedQuery
+            .OrderByDescending(x => x.Conversation.LastMessageAt ?? x.Conversation.CreatedAt)
+            .ThenByDescending(x => x.Conversation.Id)
+            .Take(remainingTake + 1)
+            .Select(x => new ConversationListRow(
+                x.Conversation.Id,
+                x.Conversation.Type,
+                x.Conversation.Title,
+                x.Conversation.AvatarUrl,
+                x.Conversation.LastMessageId,
+                x.Conversation.LastMessageAt,
+                x.Conversation.CreatedAt,
+                x.Member.MutedUntil,
+                x.Member.PinnedAt,
+                x.Member.Category,
+                x.Member.IsMarkedUnread,
+                x.Member.IsHidden,
+                x.Member.ClearedAt))
             .ToListAsync(cancellationToken);
 
-        var hasMore = rows.Count > pageSize;
-        var pageRows = hasMore ? rows.Take(pageSize).ToList() : rows;
+        var hasMore = nonPinnedRows.Count > remainingTake;
+        var pageNonPinned = hasMore ? nonPinnedRows.Take(remainingTake).ToList() : nonPinnedRows;
+        var pageRows = pinnedRows.Concat(pageNonPinned).ToList();
+
+        var items = await BuildSummariesAsync(currentUserId, pageRows, cancellationToken);
+
+        var nextCursor = hasMore && pageNonPinned.Count > 0
+            ? CursorCodec.Encode(
+                pageNonPinned[^1].LastMessageAt ?? pageNonPinned[^1].CreatedAt,
+                pageNonPinned[^1].Id)
+            : null;
+
+        return OperationResult<PagedList<ConversationSummaryDto>>.Success(
+            new PagedList<ConversationSummaryDto>(items, nextCursor, hasMore));
+    }
+
+    private async Task<List<ConversationSummaryDto>> BuildSummariesAsync(
+        Guid currentUserId,
+        IReadOnlyList<ConversationListRow> pageRows,
+        CancellationToken cancellationToken)
+    {
+        if (pageRows.Count == 0)
+        {
+            return [];
+        }
 
         var conversationIds = pageRows.Select(r => r.Id).ToList();
-
-        // Trạng thái tắt thông báo của CHÍNH tôi trong từng hội thoại (NC Ưu tiên 2).
-        var myMuteRows = await _db.ConversationMembers
-            .AsNoTracking()
-            .Where(m => conversationIds.Contains(m.ConversationId) && m.UserId == currentUserId)
-            .Select(m => new { m.ConversationId, m.MutedUntil })
-            .ToListAsync(cancellationToken);
-        var myMuteByConversation = myMuteRows
-            .GroupBy(row => row.ConversationId)
-            .ToDictionary(group => group.Key, group => group.First().MutedUntil);
         var now = DateTimeOffset.UtcNow;
 
         // Người còn lại trong hội thoại 1–1 (một truy vấn, không N+1).
@@ -303,8 +375,7 @@ public class ConversationService : IConversationService
             peers.Select(p => p.UserId).Distinct().ToList(),
             cancellationToken);
 
-        // Số tin chưa đọc thật: tin của NGƯỜI KHÁC có (created_at, id) lớn hơn mốc đọc của tôi
-        // (docs/03_database_design.md mục 3.3). Một truy vấn join cho cả trang, không N+1.
+        // Số tin chưa đọc thật: chỉ tính các tin sau cả mốc đọc và mốc xóa lịch sử phía tôi.
         var unreadRows = await (
                 from message in _db.Messages.AsNoTracking()
                 join member in _db.ConversationMembers.AsNoTracking()
@@ -312,6 +383,7 @@ public class ConversationService : IConversationService
                 where member.UserId == currentUserId
                       && conversationIds.Contains(message.ConversationId)
                       && message.SenderId != currentUserId
+                      && (member.ClearedAt == null || message.CreatedAt > member.ClearedAt)
                       && (member.LastReadAt == null
                           || message.CreatedAt > member.LastReadAt
                           || (message.CreatedAt == member.LastReadAt
@@ -324,22 +396,24 @@ public class ConversationService : IConversationService
 
         var unreadByConversation = unreadRows.ToDictionary(row => row.ConversationId, row => row.Count);
 
-        var items = pageRows.Select(row =>
+        return pageRows.Select(row =>
         {
-            // Chỉ hội thoại 1–1 mới có "peer"; nhóm hiển thị theo Title + số thành viên.
             var peer = row.Type == ConversationType.Direct
                 ? peers.FirstOrDefault(p => p.ConversationId == row.Id)
                 : null;
             var last = lastMessages.FirstOrDefault(m => m.Id == row.LastMessageId);
+            if (last is not null && row.ClearedAt is not null && last.CreatedAt <= row.ClearedAt)
+            {
+                last = null;
+            }
+
             var memberCount = memberCounts.FirstOrDefault(x => x.ConversationId == row.Id)?.Count ?? 0;
             var peerPresence = peer is null ? null : presenceByUser.GetValueOrDefault(peer.UserId);
-            var mutedUntil = myMuteByConversation.GetValueOrDefault(row.Id);
 
             return new ConversationSummaryDto(
                 row.Id,
                 row.Type.ToString(),
                 row.Title,
-                // Nhóm không có "peer": hiển thị theo Title + số thành viên.
                 peer is null
                     ? null
                     : new ConversationPeerDto(
@@ -360,19 +434,15 @@ public class ConversationService : IConversationService
                         last.DeletedAt is not null),
                 unreadByConversation.GetValueOrDefault(row.Id),
                 memberCount,
-                MuteRules.IsMuted(mutedUntil, now),
-                mutedUntil,
-                row.AvatarUrl);
+                MuteRules.IsMuted(row.MutedUntil, now),
+                row.MutedUntil,
+                row.AvatarUrl,
+                row.PinnedAt is not null,
+                row.PinnedAt,
+                row.Category,
+                row.IsMarkedUnread,
+                row.IsHidden);
         }).ToList();
-
-        var nextCursor = hasMore && pageRows.Count > 0
-            ? CursorCodec.Encode(
-                pageRows[^1].LastMessageAt ?? pageRows[^1].CreatedAt,
-                pageRows[^1].Id)
-            : null;
-
-        return OperationResult<PagedList<ConversationSummaryDto>>.Success(
-            new PagedList<ConversationSummaryDto>(items, nextCursor, hasMore));
     }
 
     /// <inheritdoc />
@@ -426,6 +496,12 @@ public class ConversationService : IConversationService
             })
             .ToList();
 
+        var callerMember = conversation.Members.First(m => m.UserId == currentUserId && m.LeftAt is null);
+        var lastMessageDto = conversation.LastMessage is not null &&
+                             (callerMember.ClearedAt is null || conversation.LastMessage.CreatedAt > callerMember.ClearedAt)
+            ? MessagingMapping.ToMessageDto(conversation.LastMessage)
+            : null;
+
         return OperationResult<ConversationDto>.Success(new ConversationDto(
             conversation.Id,
             conversation.Type.ToString(),
@@ -434,11 +510,14 @@ public class ConversationService : IConversationService
             conversation.CreatedAt,
             conversation.LastMessageAt,
             members,
-            conversation.LastMessage is null ? null : MessagingMapping.ToMessageDto(conversation.LastMessage),
-            MuteRules.IsMuted(
-                conversation.Members.First(m => m.UserId == currentUserId && m.LeftAt is null).MutedUntil,
-                DateTimeOffset.UtcNow),
-            conversation.Members.First(m => m.UserId == currentUserId && m.LeftAt is null).MutedUntil));
+            lastMessageDto,
+            MuteRules.IsMuted(callerMember.MutedUntil, DateTimeOffset.UtcNow),
+            callerMember.MutedUntil,
+            callerMember.PinnedAt is not null,
+            callerMember.PinnedAt,
+            callerMember.Category,
+            callerMember.IsMarkedUnread,
+            callerMember.IsHidden));
     }
 
     /// <inheritdoc />
@@ -517,6 +596,18 @@ public class ConversationService : IConversationService
                 message.CreatedAt,
                 message.Id))
         {
+            if (member.IsMarkedUnread)
+            {
+                await _db.Database.ExecuteSqlInterpolatedAsync(
+                    $"""
+                     UPDATE conversation_members
+                     SET is_marked_unread = FALSE
+                     WHERE conversation_id = {conversationId} AND user_id = {currentUserId}
+                     """,
+                    cancellationToken);
+                member.IsMarkedUnread = false;
+            }
+
             return OperationResult<ReadReceiptDto>.Success(
                 new ReadReceiptDto(
                     conversationId,
@@ -526,11 +617,11 @@ public class ConversationService : IConversationService
         }
 
         // Ghi mốc bằng MỘT câu lệnh có điều kiện tiến — hai tab gửi đồng thời cũng không làm
-        // mốc bị lùi (điều kiện so sánh nằm ngay trong WHERE).
+        // mốc bị lùi (điều kiện so sánh nằm ngay trong WHERE). Đồng thời xóa cờ đánh dấu chưa đọc thủ công.
         var updated = await _db.Database.ExecuteSqlInterpolatedAsync(
             $"""
              UPDATE conversation_members
-             SET last_read_message_id = {message.Id}, last_read_at = {now}
+             SET last_read_message_id = {message.Id}, last_read_at = {now}, is_marked_unread = FALSE
              WHERE conversation_id = {conversationId}
                AND user_id = {currentUserId}
                AND (last_read_at IS NULL
@@ -812,7 +903,355 @@ public class ConversationService : IConversationService
         return OperationResult<bool>.Success(true);
     }
 
+    /// <inheritdoc />
+    public async Task<OperationResult<ConversationPreferenceDto>> SetPinAsync(
+        Guid currentUserId,
+        Guid conversationId,
+        bool isPinned,
+        CancellationToken cancellationToken = default)
+    {
+        var member = await GetActiveMemberForUpdateAsync(currentUserId, conversationId, cancellationToken);
+        if (member is null)
+        {
+            return OperationResult<ConversationPreferenceDto>.Failure(ErrorCodes.ConversationNotFound);
+        }
+
+        if (!isPinned)
+        {
+            if (member.PinnedAt is not null)
+            {
+                member.PinnedAt = null;
+                await _db.SaveChangesAsync(cancellationToken);
+            }
+
+            return OperationResult<ConversationPreferenceDto>.Success(ToPreferenceDto(member));
+        }
+
+        if (member.PinnedAt is not null)
+        {
+            return OperationResult<ConversationPreferenceDto>.Success(ToPreferenceDto(member));
+        }
+
+        var pinnedCount = await _db.ConversationMembers
+            .CountAsync(
+                m => m.UserId == currentUserId && m.LeftAt == null && m.PinnedAt != null && !m.IsHidden,
+                cancellationToken);
+
+        if (pinnedCount >= ConversationRules.MaxPinnedConversations)
+        {
+            return OperationResult<ConversationPreferenceDto>.Failure(ErrorCodes.ConversationPinLimitReached);
+        }
+
+        member.PinnedAt = DateTimeOffset.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return OperationResult<ConversationPreferenceDto>.Success(ToPreferenceDto(member));
+    }
+
+    /// <inheritdoc />
+    public async Task<OperationResult<ConversationPreferenceDto>> SetCategoryAsync(
+        Guid currentUserId,
+        Guid conversationId,
+        string? category,
+        CancellationToken cancellationToken = default)
+    {
+        if (!ConversationRules.IsValidCategory(category))
+        {
+            return OperationResult<ConversationPreferenceDto>.Failure(ErrorCodes.ValidationFailed);
+        }
+
+        var member = await GetActiveMemberForUpdateAsync(currentUserId, conversationId, cancellationToken);
+        if (member is null)
+        {
+            return OperationResult<ConversationPreferenceDto>.Failure(ErrorCodes.ConversationNotFound);
+        }
+
+        member.Category = category;
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return OperationResult<ConversationPreferenceDto>.Success(ToPreferenceDto(member));
+    }
+
+    /// <inheritdoc />
+    public async Task<OperationResult<ConversationPreferenceDto>> SetUnreadAsync(
+        Guid currentUserId,
+        Guid conversationId,
+        bool isUnread,
+        CancellationToken cancellationToken = default)
+    {
+        var member = await GetActiveMemberForUpdateAsync(currentUserId, conversationId, cancellationToken);
+        if (member is null)
+        {
+            return OperationResult<ConversationPreferenceDto>.Failure(ErrorCodes.ConversationNotFound);
+        }
+
+        member.IsMarkedUnread = isUnread;
+        await _db.SaveChangesAsync(cancellationToken);
+
+        if (!isUnread)
+        {
+            var latestMessageId = await _db.Messages
+                .AsNoTracking()
+                .Where(m => m.ConversationId == conversationId)
+                .OrderByDescending(m => m.CreatedAt)
+                .ThenByDescending(m => m.Id)
+                .Select(m => (Guid?)m.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (latestMessageId is not null)
+            {
+                await MarkReadAsync(currentUserId, conversationId, latestMessageId.Value, cancellationToken);
+            }
+        }
+
+        return OperationResult<ConversationPreferenceDto>.Success(ToPreferenceDto(member));
+    }
+
+    /// <inheritdoc />
+    public async Task<OperationResult<ConversationPreferenceDto>> SetHiddenAsync(
+        Guid currentUserId,
+        Guid conversationId,
+        bool isHidden,
+        string? pin,
+        CancellationToken cancellationToken = default)
+    {
+        var member = await GetActiveMemberForUpdateAsync(currentUserId, conversationId, cancellationToken);
+        if (member is null)
+        {
+            return OperationResult<ConversationPreferenceDto>.Failure(ErrorCodes.ConversationNotFound);
+        }
+
+        if (isHidden)
+        {
+            var settings = await _db.UserSettings
+                .FirstOrDefaultAsync(s => s.UserId == currentUserId, cancellationToken);
+
+            if (settings is null || string.IsNullOrEmpty(settings.HiddenChatPinHash))
+            {
+                if (string.IsNullOrEmpty(pin))
+                {
+                    return OperationResult<ConversationPreferenceDto>.Failure(ErrorCodes.HiddenChatPinRequired);
+                }
+
+                if (!ConversationRules.IsValidHiddenPin(pin))
+                {
+                    return OperationResult<ConversationPreferenceDto>.Failure(ErrorCodes.ValidationFailed);
+                }
+
+                if (settings is null)
+                {
+                    settings = new UserSettings { UserId = currentUserId };
+                    _db.UserSettings.Add(settings);
+                }
+
+                settings.HiddenChatPinHash = HiddenPinHasher.HashPassword(currentUserId.ToString("N"), pin);
+                settings.UpdatedAt = DateTimeOffset.UtcNow;
+            }
+
+            member.IsHidden = true;
+            // Bỏ ghim khi ẩn để không chiếm suất ghim ở danh sách chính.
+            member.PinnedAt = null;
+        }
+        else
+        {
+            member.IsHidden = false;
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+        return OperationResult<ConversationPreferenceDto>.Success(ToPreferenceDto(member));
+    }
+
+    /// <inheritdoc />
+    public async Task<OperationResult<HiddenPinStatusDto>> GetHiddenStatusAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken = default)
+    {
+        var hasPin = await _db.UserSettings
+            .AsNoTracking()
+            .AnyAsync(s => s.UserId == currentUserId && s.HiddenChatPinHash != null, cancellationToken);
+
+        var hiddenCount = await _db.ConversationMembers
+            .AsNoTracking()
+            .CountAsync(m => m.UserId == currentUserId && m.LeftAt == null && m.IsHidden, cancellationToken);
+
+        return OperationResult<HiddenPinStatusDto>.Success(new HiddenPinStatusDto(hasPin, hiddenCount));
+    }
+
+    /// <inheritdoc />
+    public async Task<OperationResult<IReadOnlyList<ConversationSummaryDto>>> GetHiddenConversationsAsync(
+        Guid currentUserId,
+        string pin,
+        CancellationToken cancellationToken = default)
+    {
+        if (!ConversationRules.IsValidHiddenPin(pin))
+        {
+            return OperationResult<IReadOnlyList<ConversationSummaryDto>>.Failure(ErrorCodes.ValidationFailed);
+        }
+
+        var pinHash = await _db.UserSettings
+            .AsNoTracking()
+            .Where(s => s.UserId == currentUserId)
+            .Select(s => s.HiddenChatPinHash)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (string.IsNullOrEmpty(pinHash))
+        {
+            return OperationResult<IReadOnlyList<ConversationSummaryDto>>.Failure(ErrorCodes.HiddenChatPinRequired);
+        }
+
+        var verifyResult = HiddenPinHasher.VerifyHashedPassword(currentUserId.ToString("N"), pinHash, pin);
+        if (verifyResult == PasswordVerificationResult.Failed)
+        {
+            return OperationResult<IReadOnlyList<ConversationSummaryDto>>.Failure(ErrorCodes.HiddenChatPinInvalid);
+        }
+
+        var rows = await (
+                from c in _db.Conversations.AsNoTracking()
+                join m in _db.ConversationMembers.AsNoTracking()
+                    on c.Id equals m.ConversationId
+                where m.UserId == currentUserId
+                      && m.LeftAt == null
+                      && m.IsHidden
+                      && (c.Type == ConversationType.Direct || c.Type == ConversationType.Group)
+                orderby c.LastMessageAt ?? c.CreatedAt descending, c.Id descending
+                select new ConversationListRow(
+                    c.Id,
+                    c.Type,
+                    c.Title,
+                    c.AvatarUrl,
+                    c.LastMessageId,
+                    c.LastMessageAt,
+                    c.CreatedAt,
+                    m.MutedUntil,
+                    m.PinnedAt,
+                    m.Category,
+                    m.IsMarkedUnread,
+                    m.IsHidden,
+                    m.ClearedAt))
+            .ToListAsync(cancellationToken);
+
+        var summaries = await BuildSummariesAsync(currentUserId, rows, cancellationToken);
+        return OperationResult<IReadOnlyList<ConversationSummaryDto>>.Success(summaries);
+    }
+
+    /// <inheritdoc />
+    public async Task<OperationResult<bool>> ChangeHiddenPinAsync(
+        Guid currentUserId,
+        string currentPin,
+        string newPin,
+        CancellationToken cancellationToken = default)
+    {
+        if (!ConversationRules.IsValidHiddenPin(currentPin) || !ConversationRules.IsValidHiddenPin(newPin))
+        {
+            return OperationResult<bool>.Failure(ErrorCodes.ValidationFailed);
+        }
+
+        var settings = await _db.UserSettings
+            .FirstOrDefaultAsync(s => s.UserId == currentUserId, cancellationToken);
+
+        if (settings is null || string.IsNullOrEmpty(settings.HiddenChatPinHash))
+        {
+            return OperationResult<bool>.Failure(ErrorCodes.HiddenChatPinRequired);
+        }
+
+        var verifyResult = HiddenPinHasher.VerifyHashedPassword(
+            currentUserId.ToString("N"),
+            settings.HiddenChatPinHash,
+            currentPin);
+        if (verifyResult == PasswordVerificationResult.Failed)
+        {
+            return OperationResult<bool>.Failure(ErrorCodes.HiddenChatPinInvalid);
+        }
+
+        settings.HiddenChatPinHash = HiddenPinHasher.HashPassword(currentUserId.ToString("N"), newPin);
+        settings.UpdatedAt = DateTimeOffset.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+
+        return OperationResult<bool>.Success(true);
+    }
+
+    /// <inheritdoc />
+    public async Task<OperationResult<bool>> DeleteForMeAsync(
+        Guid currentUserId,
+        Guid conversationId,
+        CancellationToken cancellationToken = default)
+    {
+        var member = await GetActiveMemberForUpdateAsync(currentUserId, conversationId, cancellationToken);
+        if (member is null)
+        {
+            return OperationResult<bool>.Failure(ErrorCodes.ConversationNotFound);
+        }
+
+        var lastMessage = await _db.Conversations
+            .AsNoTracking()
+            .Where(c => c.Id == conversationId)
+            .Select(c => new { c.LastMessageId, c.LastMessageAt })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var now = DateTimeOffset.UtcNow;
+        var clearedAt = lastMessage?.LastMessageAt is not null && lastMessage.LastMessageAt.Value > now
+            ? lastMessage.LastMessageAt.Value
+            : now;
+
+        member.ClearedAt = clearedAt;
+        member.PinnedAt = null;
+        member.IsMarkedUnread = false;
+        member.IsHidden = false;
+
+        if (lastMessage?.LastMessageId is not null)
+        {
+            if (ConversationRules.CanAdvanceReadMarker(
+                    member.LastReadAt,
+                    member.LastReadMessageId,
+                    clearedAt,
+                    lastMessage.LastMessageId.Value))
+            {
+                member.LastReadMessageId = lastMessage.LastMessageId;
+                member.LastReadAt = clearedAt;
+            }
+        }
+        else if (member.LastReadAt is null || member.LastReadAt < clearedAt)
+        {
+            member.LastReadAt = clearedAt;
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+        return OperationResult<bool>.Success(true);
+    }
+
+    private Task<ConversationMember?> GetActiveMemberForUpdateAsync(
+        Guid currentUserId,
+        Guid conversationId,
+        CancellationToken cancellationToken) =>
+        _db.ConversationMembers.FirstOrDefaultAsync(
+            m => m.ConversationId == conversationId && m.UserId == currentUserId && m.LeftAt == null,
+            cancellationToken);
+
+    private static ConversationPreferenceDto ToPreferenceDto(ConversationMember member) =>
+        new(
+            member.ConversationId,
+            member.PinnedAt is not null,
+            member.PinnedAt,
+            member.Category,
+            member.IsMarkedUnread,
+            member.IsHidden);
+
     /// <summary>Lỗi vi phạm ràng buộc duy nhất của PostgreSQL (SqlState 23505).</summary>
     private static bool IsUniqueViolation(DbUpdateException exception) =>
         exception.InnerException is Npgsql.PostgresException { SqlState: "23505" };
+
+    private sealed record ConversationListRow(
+        Guid Id,
+        ConversationType Type,
+        string? Title,
+        string? AvatarUrl,
+        Guid? LastMessageId,
+        DateTimeOffset? LastMessageAt,
+        DateTimeOffset CreatedAt,
+        DateTimeOffset? MutedUntil,
+        DateTimeOffset? PinnedAt,
+        string? Category,
+        bool IsMarkedUnread,
+        bool IsHidden,
+        DateTimeOffset? ClearedAt);
 }

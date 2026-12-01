@@ -102,6 +102,28 @@ export interface ConversationLastMessage {
   isDeleted: boolean
 }
 
+/** Thẻ phân loại hộp thoại riêng của người dùng. */
+export type ConversationCategory =
+  | 'CloseFriends'
+  | 'Work'
+  | 'Family'
+  | 'Study'
+  | 'Important'
+
+export interface ConversationPreference {
+  conversationId: string
+  isPinned: boolean
+  pinnedAt: string | null
+  category: ConversationCategory | null
+  isMarkedUnread: boolean
+  isHidden: boolean
+}
+
+export interface HiddenPinStatus {
+  hasPin: boolean
+  hiddenCount: number
+}
+
 export interface ConversationSummary {
   id: string
   type: string
@@ -115,6 +137,11 @@ export interface ConversationSummary {
   isMuted: boolean
   mutedUntil: string | null
   avatarUrl?: string | null
+  isPinned?: boolean
+  pinnedAt?: string | null
+  category?: ConversationCategory | null
+  isMarkedUnread?: boolean
+  isHidden?: boolean
 }
 
 export interface Conversation {
@@ -128,6 +155,11 @@ export interface Conversation {
   lastMessage: ChatMessage | null
   isMuted: boolean
   mutedUntil: string | null
+  isPinned?: boolean
+  pinnedAt?: string | null
+  category?: ConversationCategory | null
+  isMarkedUnread?: boolean
+  isHidden?: boolean
 }
 
 /** Một tin đang ghim; `message` là DTO tin đầy đủ. */
@@ -216,9 +248,14 @@ export const conversationsApi = {
     return data
   },
 
-  async list(cursor?: string | null, limit = 20): Promise<PagedResult<ConversationSummary>> {
+  async list(
+    cursor?: string | null,
+    limit = 20,
+    category?: ConversationCategory | null,
+  ): Promise<PagedResult<ConversationSummary>> {
     const params: Record<string, string | number> = { limit }
     if (cursor) params.cursor = cursor
+    if (category) params.category = category
     const { data } = await http.get<PagedResult<ConversationSummary>>('/api/conversations', {
       params,
     })
@@ -427,5 +464,72 @@ export const conversationsApi = {
   /** Thành viên tự rời khỏi nhóm chat. */
   async leaveGroup(conversationId: string): Promise<void> {
     await http.post(`/api/conversations/${conversationId}/leave`)
+  },
+
+  /** Ghim hoặc bỏ ghim hội thoại cho riêng mình (tối đa 5 cuộc). */
+  async setPin(conversationId: string, isPinned: boolean): Promise<ConversationPreference> {
+    const { data } = await http.put<ConversationPreference>(
+      `/api/conversations/${conversationId}/pin`,
+      { isPinned },
+    )
+    return data
+  },
+
+  /** Gán hoặc bỏ thẻ phân loại cho riêng mình. */
+  async setCategory(
+    conversationId: string,
+    category: ConversationCategory | null,
+  ): Promise<ConversationPreference> {
+    const { data } = await http.put<ConversationPreference>(
+      `/api/conversations/${conversationId}/category`,
+      { category },
+    )
+    return data
+  },
+
+  /** Đánh dấu chưa đọc hoặc đã đọc thủ công cho riêng mình. */
+  async setUnread(conversationId: string, isUnread: boolean): Promise<ConversationPreference> {
+    const { data } = await http.put<ConversationPreference>(
+      `/api/conversations/${conversationId}/unread`,
+      { isUnread },
+    )
+    return data
+  },
+
+  /** Ẩn hoặc bỏ ẩn hội thoại (lần đầu ẩn bắt buộc truyền mã PIN 4 số). */
+  async setHidden(
+    conversationId: string,
+    isHidden: boolean,
+    pin?: string | null,
+  ): Promise<ConversationPreference> {
+    const { data } = await http.put<ConversationPreference>(
+      `/api/conversations/${conversationId}/hide`,
+      pin ? { isHidden, pin } : { isHidden },
+    )
+    return data
+  },
+
+  /** Trạng thái mã PIN và số hội thoại đang ẩn của người dùng. */
+  async hiddenStatus(): Promise<HiddenPinStatus> {
+    const { data } = await http.get<HiddenPinStatus>('/api/conversations/hidden/status')
+    return data
+  },
+
+  /** Xác thực mã PIN 4 số để mở danh sách hội thoại đã ẩn. */
+  async unlockHidden(pin: string): Promise<ConversationSummary[]> {
+    const { data } = await http.post<ConversationSummary[]>('/api/conversations/hidden/unlock', {
+      pin,
+    })
+    return data
+  },
+
+  /** Đổi mã PIN 4 số của danh sách hội thoại ẩn. */
+  async changeHiddenPin(currentPin: string, newPin: string): Promise<void> {
+    await http.put('/api/conversations/hidden/pin', { currentPin, newPin })
+  },
+
+  /** Xóa lịch sử hội thoại phía mình (hiện lại khi có tin mới). */
+  async deleteForMe(conversationId: string): Promise<void> {
+    await http.delete(`/api/conversations/${conversationId}`)
   },
 }

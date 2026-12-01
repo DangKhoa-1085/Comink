@@ -31,7 +31,9 @@
     "empty": "No data yet",
     "optional": "optional",
     "yes": "Yes",
-    "no": "No"
+    "no": "No",
+    "close": "Close",
+    "deleting": "Deleting..."
   },
   "app": {
     "title": "Comink",
@@ -377,7 +379,65 @@
     "group_leave": "Leave group",
     "group_leave_confirm": "Are you sure you want to leave this group chat?",
     "group_leave_owner_confirm": "You are the group owner. Leaving will transfer ownership to the next earliest member. Continue?",
-    "group_left": "You left the group"
+    "group_left": "You left the group",
+    "categories": {
+      "all": "All tags",
+      "clear": "Clear tag",
+      "filter_button": "Category",
+      "filter_heading": "Filter by category",
+      "clear_all": "Clear all",
+      "clear_filter": "Clear filter",
+      "CloseFriends": "Close friends",
+      "Work": "Work",
+      "Family": "Family",
+      "Study": "Study",
+      "Important": "Important"
+    },
+    "actions": {
+      "menu_label": "Conversation options",
+      "pin": "Pin conversation",
+      "unpin": "Unpin conversation",
+      "pinned_success": "Conversation pinned",
+      "unpinned_success": "Conversation unpinned",
+      "category": "Category",
+      "category_updated": "Category tag updated",
+      "category_cleared": "Category tag cleared",
+      "mark_unread": "Mark as unread",
+      "mark_read": "Mark as read",
+      "marked_unread": "Marked as unread",
+      "marked_read": "Marked as read",
+      "mute": "Mute notifications",
+      "muted_success": "Notification settings updated",
+      "hide": "Hide conversation",
+      "hidden_success": "Conversation hidden",
+      "unhidden_success": "Conversation unhidden",
+      "delete_for_me": "Delete conversation",
+      "delete_confirm_title": "Delete conversation for you?",
+      "delete_confirm_desc": "Your message history with \"{{name}}\" will be cleared on your side only (the other person keeps theirs). It will reappear if a new message arrives.",
+      "delete_confirm_submit": "Delete for me",
+      "deleted_success": "Conversation cleared for you"
+    },
+    "hidden": {
+      "open_btn": "Hidden chats",
+      "setup_title": "Set hidden chat PIN",
+      "setup_desc": "Create a 4-digit PIN to protect \"{{name}}\" and future hidden conversations.",
+      "pin_label": "4-digit PIN",
+      "confirm_pin_label": "Confirm PIN",
+      "setup_submit": "Set PIN & Hide",
+      "drawer_title": "Hidden chats",
+      "no_pin_hint": "You have no hidden chats yet. Use \"Hide conversation\" in the ••• menu of any thread to set a 4-digit PIN.",
+      "enter_pin_desc": "Enter your 4-digit PIN to view hidden conversations.",
+      "unlock_submit": "Unlock",
+      "empty_list": "No hidden conversations.",
+      "unhide_btn": "Unhide",
+      "change_pin_btn": "Change PIN",
+      "change_pin_title": "Change 4-digit PIN",
+      "current_pin_placeholder": "Current PIN",
+      "new_pin_placeholder": "New PIN (4 digits)",
+      "pin_changed": "PIN changed",
+      "pin_format_error": "PIN must be exactly 4 digits.",
+      "pin_mismatch": "PIN confirmation does not match."
+    }
   },
   "social": {
     "feed": "Feed",
@@ -664,6 +724,9 @@
     "LOCKET_EXPIRED": "This Locket has passed its 24-hour window.",
     "LOCKET_REACTION_INVALID": "Invalid Locket reaction.",
     "LOCKET_NOT_FRIENDS": "You can only send Lockets to friends.",
-    "LOCKET_CANNOT_REPLY_SELF": "Cannot reply to your own Locket."
+    "LOCKET_CANNOT_REPLY_SELF": "Cannot reply to your own Locket.",
+    "CONVERSATION_PIN_LIMIT_REACHED": "You can pin up to 5 conversations.",
+    "HIDDEN_CHAT_PIN_REQUIRED": "Please enter a 4-digit PIN for hidden chats.",
+    "HIDDEN_CHAT_PIN_INVALID": "Incorrect hidden chat PIN."
   }
 }

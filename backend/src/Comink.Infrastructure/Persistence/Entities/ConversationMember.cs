@@ -38,4 +38,21 @@ public class ConversationMember
     /// <c>MuteRules.ForeverUntil</c> = tắt vĩnh viễn. Chỉ chặn push, không đổi số chưa đọc.
     /// </summary>
     public DateTimeOffset? MutedUntil { get; set; }
+
+    /// <summary>Thời điểm người dùng ghim hội thoại; <c>null</c> nếu chưa ghim.</summary>
+    public DateTimeOffset? PinnedAt { get; set; }
+
+    /// <summary>Thẻ phân loại hội thoại riêng của người dùng (<c>CloseFriends</c>, <c>Work</c>, ...).</summary>
+    public string? Category { get; set; }
+
+    /// <summary>Cờ đánh dấu chưa đọc thủ công cho riêng người dùng.</summary>
+    public bool IsMarkedUnread { get; set; }
+
+    /// <summary>Cờ ẩn hội thoại khỏi danh sách chính (mở bằng mã PIN 4 số).</summary>
+    public bool IsHidden { get; set; }
+
+    /// <summary>
+    /// Mốc xóa lịch sử phía người dùng: các tin tạo trước hoặc bằng mốc này bị ẩn khỏi phía họ.
+    /// </summary>
+    public DateTimeOffset? ClearedAt { get; set; }
 }

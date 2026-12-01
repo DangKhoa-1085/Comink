@@ -17,11 +17,19 @@ public interface IConversationService
         Guid targetUserId,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Danh sách hội thoại của tôi, sắp theo tin mới nhất.</summary>
+    /// <summary>Danh sách hội thoại của tôi, sắp theo ghim + tin mới nhất.</summary>
     Task<OperationResult<PagedList<ConversationSummaryDto>>> GetMyConversationsAsync(
         Guid currentUserId,
         string? cursor,
         int limit,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Danh sách hội thoại của tôi có lọc theo thẻ phân loại.</summary>
+    Task<OperationResult<PagedList<ConversationSummaryDto>>> GetMyConversationsAsync(
+        Guid currentUserId,
+        string? cursor,
+        int limit,
+        string? category,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -108,6 +116,59 @@ public interface IConversationService
         Guid currentUserId,
         Guid conversationId,
         MuteConversationRequest request,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Ghim hoặc bỏ ghim hội thoại cho riêng mình (tối đa 5 hội thoại).</summary>
+    Task<OperationResult<ConversationPreferenceDto>> SetPinAsync(
+        Guid currentUserId,
+        Guid conversationId,
+        bool isPinned,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Gán hoặc bỏ thẻ phân loại cho riêng mình.</summary>
+    Task<OperationResult<ConversationPreferenceDto>> SetCategoryAsync(
+        Guid currentUserId,
+        Guid conversationId,
+        string? category,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Đánh dấu chưa đọc hoặc đã đọc thủ công cho riêng mình.</summary>
+    Task<OperationResult<ConversationPreferenceDto>> SetUnreadAsync(
+        Guid currentUserId,
+        Guid conversationId,
+        bool isUnread,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Ẩn hoặc bỏ ẩn hội thoại (yêu cầu mã PIN 4 số nếu là lần đầu ẩn).</summary>
+    Task<OperationResult<ConversationPreferenceDto>> SetHiddenAsync(
+        Guid currentUserId,
+        Guid conversationId,
+        bool isHidden,
+        string? pin,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Trạng thái mã PIN và số lượng hội thoại đang ẩn của người dùng.</summary>
+    Task<OperationResult<HiddenPinStatusDto>> GetHiddenStatusAsync(
+        Guid currentUserId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Xác thực mã PIN 4 chữ số và trả về danh sách hội thoại đang ẩn.</summary>
+    Task<OperationResult<IReadOnlyList<ConversationSummaryDto>>> GetHiddenConversationsAsync(
+        Guid currentUserId,
+        string pin,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Đổi mã PIN 4 chữ số cho mục hội thoại ẩn.</summary>
+    Task<OperationResult<bool>> ChangeHiddenPinAsync(
+        Guid currentUserId,
+        string currentPin,
+        string newPin,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Xóa lịch sử hội thoại phía người dùng hiện tại (lưu mốc ClearedAt).</summary>
+    Task<OperationResult<bool>> DeleteForMeAsync(
+        Guid currentUserId,
+        Guid conversationId,
         CancellationToken cancellationToken = default);
 }
 

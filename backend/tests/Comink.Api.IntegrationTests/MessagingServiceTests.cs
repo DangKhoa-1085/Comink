@@ -468,4 +468,169 @@ public class MessagingServiceTests : IntegrationTestBase
         Assert.True(videosOnly.Succeeded);
         Assert.Empty(videosOnly.Value!.Items);
     }
+
+    [Fact]
+    public async Task ConversationPreferences_PinLimitCategoryAndUnread_WorkPerUser()
+    {
+        await using var db = await CreateDbContextAsync();
+        var alice = NewUser("pref-alice", "Alice");
+        var peers = Enumerable.Range(1, 6)
+            .Select(i => NewUser($"pref-p{i}", $"Peer {i}"))
+            .ToList();
+        db.Users.Add(alice);
+        db.Users.AddRange(peers);
+
+        foreach (var peer in peers)
+        {
+            db.Friendships.Add(new Comink.Infrastructure.Persistence.Entities.Friendship
+            {
+                RequesterId = alice.Id,
+                AddresseeId = peer.Id,
+                Status = Comink.Domain.Enums.FriendshipStatus.Accepted
+            });
+        }
+        await db.SaveChangesAsync();
+
+        var convService = Conversations(db);
+        var msgService = Messages(db);
+        var convIds = new List<Guid>();
+        foreach (var peer in peers)
+        {
+            var opened = await convService.OpenDirectAsync(alice.Id, peer.Id);
+            convIds.Add(opened.Value!.Conversation.Id);
+        }
+
+        // 1) Ghim tối đa 5 hội thoại; hội thoại thứ 6 báo lỗi CONVERSATION_PIN_LIMIT_REACHED
+        for (var i = 0; i < 5; i++)
+        {
+            var pinRes = await convService.SetPinAsync(alice.Id, convIds[i], true);
+            Assert.True(pinRes.Succeeded);
+            Assert.True(pinRes.Value!.IsPinned);
+        }
+
+        var overLimit = await convService.SetPinAsync(alice.Id, convIds[5], true);
+        Assert.False(overLimit.Succeeded);
+        Assert.Equal(ErrorCodes.ConversationPinLimitReached, overLimit.ErrorCode);
+
+        // Bỏ ghim 1 cuộc thì ghim cuộc thứ 6 thành công
+        Assert.True((await convService.SetPinAsync(alice.Id, convIds[0], false)).Succeeded);
+        Assert.True((await convService.SetPinAsync(alice.Id, convIds[5], true)).Succeeded);
+
+        // Danh sách hội thoại đưa các cuộc ghim lên đầu, người kia (peer 6) không bị ghim theo
+        var aliceList = await convService.GetMyConversationsAsync(alice.Id, null, 20);
+        Assert.True(aliceList.Succeeded);
+        Assert.Equal(5, aliceList.Value!.Items.Count(c => c.IsPinned));
+        Assert.False(aliceList.Value.Items[^1].IsPinned);
+
+        var peer6List = await convService.GetMyConversationsAsync(peers[5].Id, null, 20);
+        Assert.True(peer6List.Succeeded);
+        Assert.False(Assert.Single(peer6List.Value!.Items).IsPinned);
+
+        // 2) Phân loại và lọc theo Category
+        var tagRes = await convService.SetCategoryAsync(alice.Id, convIds[0], "Work");
+        Assert.True(tagRes.Succeeded);
+        Assert.Equal("Work", tagRes.Value!.Category);
+
+        var workOnly = await convService.GetMyConversationsAsync(alice.Id, null, 20, "Work");
+        Assert.True(workOnly.Succeeded);
+        var workItem = Assert.Single(workOnly.Value!.Items);
+        Assert.Equal(convIds[0], workItem.Id);
+        Assert.Equal("Work", workItem.Category);
+
+        // 3) Đánh dấu chưa đọc thủ công → bật IsMarkedUnread; gửi tin mới tự xóa cờ
+        var unreadOn = await convService.SetUnreadAsync(alice.Id, convIds[0], true);
+        Assert.True(unreadOn.Succeeded);
+        Assert.True(unreadOn.Value!.IsMarkedUnread);
+
+        var listUnread = await convService.GetMyConversationsAsync(alice.Id, null, 20);
+        Assert.True(listUnread.Value!.Items.First(c => c.Id == convIds[0]).IsMarkedUnread);
+
+        await msgService.SendAsync(alice.Id, convIds[0], new SendMessageRequest(Guid.CreateVersion7(), "Mình đã đọc và trả lời", null));
+        var detail = await convService.GetByIdAsync(alice.Id, convIds[0]);
+        Assert.False(detail.Value!.IsMarkedUnread);
+    }
+
+    [Fact]
+    public async Task HideConversation_PinProtectionAndChangePin_WorkEndToEnd()
+    {
+        var (db, alice, bob) = await CreatePairAsync();
+        var convService = Conversations(db);
+        var convId = (await convService.OpenDirectAsync(alice.Id, bob.Id)).Value!.Conversation.Id;
+
+        // Lần đầu ẩn mà không truyền PIN → HIDDEN_CHAT_PIN_REQUIRED
+        var noPin = await convService.SetHiddenAsync(alice.Id, convId, true, null);
+        Assert.False(noPin.Succeeded);
+        Assert.Equal(ErrorCodes.HiddenChatPinRequired, noPin.ErrorCode);
+
+        // Lần đầu ẩn với PIN 4 số hợp lệ
+        var hideOk = await convService.SetHiddenAsync(alice.Id, convId, true, "2580");
+        Assert.True(hideOk.Succeeded);
+        Assert.True(hideOk.Value!.IsHidden);
+
+        // Hội thoại biến mất khỏi danh sách chính của Alice nhưng Bob vẫn thấy bình thường
+        var aliceMain = await convService.GetMyConversationsAsync(alice.Id, null, 20);
+        Assert.DoesNotContain(aliceMain.Value!.Items, c => c.Id == convId);
+        var bobMain = await convService.GetMyConversationsAsync(bob.Id, null, 20);
+        Assert.Contains(bobMain.Value!.Items, c => c.Id == convId);
+
+        var status = await convService.GetHiddenStatusAsync(alice.Id);
+        Assert.True(status.Value!.HasPin);
+        Assert.Equal(1, status.Value.HiddenCount);
+
+        // Nhập sai PIN → HIDDEN_CHAT_PIN_INVALID
+        var wrongPin = await convService.GetHiddenConversationsAsync(alice.Id, "0000");
+        Assert.False(wrongPin.Succeeded);
+        Assert.Equal(ErrorCodes.HiddenChatPinInvalid, wrongPin.ErrorCode);
+
+        // Nhập đúng PIN → trả về hội thoại ẩn
+        var unlocked = await convService.GetHiddenConversationsAsync(alice.Id, "2580");
+        Assert.True(unlocked.Succeeded);
+        Assert.Equal(convId, Assert.Single(unlocked.Value!).Id);
+
+        // Đổi PIN rồi mở khóa bằng PIN mới, bỏ ẩn
+        Assert.True((await convService.ChangeHiddenPinAsync(alice.Id, "2580", "1379")).Succeeded);
+        Assert.Equal(ErrorCodes.HiddenChatPinInvalid, (await convService.GetHiddenConversationsAsync(alice.Id, "2580")).ErrorCode);
+        Assert.True((await convService.GetHiddenConversationsAsync(alice.Id, "1379")).Succeeded);
+
+        var unhideOk = await convService.SetHiddenAsync(alice.Id, convId, false, null);
+        Assert.True(unhideOk.Succeeded);
+        Assert.False(unhideOk.Value!.IsHidden);
+        Assert.Contains((await convService.GetMyConversationsAsync(alice.Id, null, 20)).Value!.Items, c => c.Id == convId);
+    }
+
+    [Fact]
+    public async Task DeleteForMe_HidesOldMessagesOnlyForCallerAndReappearsOnNewMessage()
+    {
+        var (db, alice, bob) = await CreatePairAsync();
+        var convService = Conversations(db);
+        var msgService = Messages(db);
+        var convId = (await convService.OpenDirectAsync(alice.Id, bob.Id)).Value!.Conversation.Id;
+
+        var oldMsg = await msgService.SendAsync(bob.Id, convId, new SendMessageRequest(Guid.CreateVersion7(), "Tin cũ bí mật", null));
+        Assert.True(oldMsg.Succeeded);
+
+        // Alice xóa hội thoại phía mình
+        var del = await convService.DeleteForMeAsync(alice.Id, convId);
+        Assert.True(del.Succeeded);
+
+        // Alice không còn thấy ở danh sách chính, lịch sử và tìm kiếm; Bob vẫn thấy đầy đủ
+        Assert.DoesNotContain((await convService.GetMyConversationsAsync(alice.Id, null, 20)).Value!.Items, c => c.Id == convId);
+        Assert.Empty((await msgService.GetHistoryAsync(alice.Id, convId, null, null, 20)).Value!.Items);
+        Assert.Empty((await msgService.SearchAsync(alice.Id, convId, "bí mật", null, 20)).Value!.Items);
+
+        Assert.Contains((await convService.GetMyConversationsAsync(bob.Id, null, 20)).Value!.Items, c => c.Id == convId);
+        Assert.Single((await msgService.GetHistoryAsync(bob.Id, convId, null, null, 20)).Value!.Items);
+
+        // Bob nhắn tin mới → hội thoại tự hiện lại cho Alice nhưng chỉ thấy tin mới
+        var newMsg = await msgService.SendAsync(bob.Id, convId, new SendMessageRequest(Guid.CreateVersion7(), "Tin mới sau xóa", null));
+        Assert.True(newMsg.Succeeded);
+
+        var aliceAfter = await convService.GetMyConversationsAsync(alice.Id, null, 20);
+        var restored = Assert.Single(aliceAfter.Value!.Items, c => c.Id == convId);
+        Assert.Equal(1, restored.UnreadCount);
+
+        var aliceHistory = await msgService.GetHistoryAsync(alice.Id, convId, null, null, 20);
+        var onlyNew = Assert.Single(aliceHistory.Value!.Items);
+        Assert.Equal(newMsg.Value!.Message.Id, onlyNew.Id);
+    }
 }

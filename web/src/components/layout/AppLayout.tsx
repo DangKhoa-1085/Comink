@@ -106,7 +106,10 @@ function AuthenticatedShell({
 
   const unreadTotal = (conversationsBadgeQuery.data?.pages ?? [])
     .flatMap((page) => page.items)
-    .reduce((sum, item) => sum + item.unreadCount, 0)
+    .reduce(
+      (sum, item) => sum + (item.unreadCount > 0 ? item.unreadCount : item.isMarkedUnread ? 1 : 0),
+      0,
+    )
   const pendingFriendsCount = incomingRequests.size
 
   const navItems = [

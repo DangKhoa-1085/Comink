@@ -35,6 +35,23 @@ public static class MessagingEndpoints
             .WithName("GetMyConversations")
             .Produces<PagedList<ConversationSummaryDto>>();
 
+        // Tùy chọn hộp thoại theo từng người dùng: ẩn/bỏ ẩn kèm PIN 4 số, ghim, phân loại, đánh dấu chưa đọc, xóa phía tôi.
+        conversations.MapGet("/hidden/status", GetHiddenPinStatusAsync)
+            .WithName("GetHiddenPinStatus")
+            .Produces<HiddenPinStatusDto>();
+
+        conversations.MapPost("/hidden/unlock", UnlockHiddenConversationsAsync)
+            .WithName("UnlockHiddenConversations")
+            .Produces<IReadOnlyList<ConversationSummaryDto>>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        conversations.MapPut("/hidden/pin", ChangeHiddenPinAsync)
+            .WithName("ChangeHiddenPin")
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
         conversations.MapGet("/{id:guid}", GetConversationAsync)
             .WithName("GetConversation")
             .Produces<ConversationDto>()
@@ -131,6 +148,34 @@ public static class MessagingEndpoints
             .WithName("MuteConversation")
             .Produces<MuteStateDto>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        conversations.MapPut("/{id:guid}/pin", PinConversationAsync)
+            .WithName("PinConversation")
+            .Produces<ConversationPreferenceDto>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        conversations.MapPut("/{id:guid}/category", SetConversationCategoryAsync)
+            .WithName("SetConversationCategory")
+            .Produces<ConversationPreferenceDto>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        conversations.MapPut("/{id:guid}/unread", MarkConversationUnreadAsync)
+            .WithName("MarkConversationUnread")
+            .Produces<ConversationPreferenceDto>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        conversations.MapPut("/{id:guid}/hide", HideConversationAsync)
+            .WithName("HideConversation")
+            .Produces<ConversationPreferenceDto>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        conversations.MapDelete("/{id:guid}", DeleteConversationForMeAsync)
+            .WithName("DeleteConversationForMe")
+            .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         // Quản lý nhóm chat: sửa tên/avatar, thêm thành viên, kick thành viên, rời nhóm.
@@ -232,7 +277,8 @@ public static class MessagingEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken,
         string? cursor = null,
-        int limit = 20)
+        int limit = 20,
+        string? category = null)
     {
         var userId = CurrentUser.GetUserId(httpContext.User);
         if (userId is null)
@@ -244,6 +290,7 @@ public static class MessagingEndpoints
             userId.Value,
             cursor,
             limit,
+            category,
             cancellationToken);
 
         return ApiResults.FromResult(result, page => Results.Ok(page));
@@ -719,6 +766,172 @@ public static class MessagingEndpoints
         }
 
         var result = await conversationService.LeaveGroupAsync(currentUserId.Value, id, cancellationToken);
+        return result.Succeeded
+            ? Results.NoContent()
+            : ApiResults.Problem(result.ErrorCode ?? ErrorCodes.InternalError);
+    }
+
+    private static async Task<IResult> PinConversationAsync(
+        Guid id,
+        PinConversationRequest request,
+        IConversationService conversationService,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUser.GetUserId(httpContext.User);
+        if (userId is null)
+        {
+            return ApiResults.Problem(ErrorCodes.Unauthorized);
+        }
+
+        var result = await conversationService.SetPinAsync(userId.Value, id, request.IsPinned, cancellationToken);
+        return ApiResults.FromResult(result, pref => Results.Ok(pref));
+    }
+
+    private static async Task<IResult> SetConversationCategoryAsync(
+        Guid id,
+        SetConversationCategoryRequest request,
+        IValidator<SetConversationCategoryRequest> validator,
+        IConversationService conversationService,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUser.GetUserId(httpContext.User);
+        if (userId is null)
+        {
+            return ApiResults.Problem(ErrorCodes.Unauthorized);
+        }
+
+        var (isValid, errorResult, _) = await ApiResults.ValidateAsync(validator, request, cancellationToken);
+        if (!isValid)
+        {
+            return errorResult!;
+        }
+
+        var result = await conversationService.SetCategoryAsync(userId.Value, id, request.Category, cancellationToken);
+        return ApiResults.FromResult(result, pref => Results.Ok(pref));
+    }
+
+    private static async Task<IResult> MarkConversationUnreadAsync(
+        Guid id,
+        MarkConversationUnreadRequest request,
+        IConversationService conversationService,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUser.GetUserId(httpContext.User);
+        if (userId is null)
+        {
+            return ApiResults.Problem(ErrorCodes.Unauthorized);
+        }
+
+        var result = await conversationService.SetUnreadAsync(userId.Value, id, request.IsUnread, cancellationToken);
+        return ApiResults.FromResult(result, pref => Results.Ok(pref));
+    }
+
+    private static async Task<IResult> HideConversationAsync(
+        Guid id,
+        HideConversationRequest request,
+        IValidator<HideConversationRequest> validator,
+        IConversationService conversationService,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUser.GetUserId(httpContext.User);
+        if (userId is null)
+        {
+            return ApiResults.Problem(ErrorCodes.Unauthorized);
+        }
+
+        var (isValid, errorResult, _) = await ApiResults.ValidateAsync(validator, request, cancellationToken);
+        if (!isValid)
+        {
+            return errorResult!;
+        }
+
+        var result = await conversationService.SetHiddenAsync(
+            userId.Value, id, request.IsHidden, request.Pin, cancellationToken);
+        return ApiResults.FromResult(result, pref => Results.Ok(pref));
+    }
+
+    private static async Task<IResult> DeleteConversationForMeAsync(
+        Guid id,
+        IConversationService conversationService,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUser.GetUserId(httpContext.User);
+        if (userId is null)
+        {
+            return ApiResults.Problem(ErrorCodes.Unauthorized);
+        }
+
+        var result = await conversationService.DeleteForMeAsync(userId.Value, id, cancellationToken);
+        return result.Succeeded
+            ? Results.NoContent()
+            : ApiResults.Problem(result.ErrorCode ?? ErrorCodes.InternalError);
+    }
+
+    private static async Task<IResult> GetHiddenPinStatusAsync(
+        IConversationService conversationService,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUser.GetUserId(httpContext.User);
+        if (userId is null)
+        {
+            return ApiResults.Problem(ErrorCodes.Unauthorized);
+        }
+
+        var result = await conversationService.GetHiddenStatusAsync(userId.Value, cancellationToken);
+        return ApiResults.FromResult(result, status => Results.Ok(status));
+    }
+
+    private static async Task<IResult> UnlockHiddenConversationsAsync(
+        VerifyHiddenPinRequest request,
+        IValidator<VerifyHiddenPinRequest> validator,
+        IConversationService conversationService,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUser.GetUserId(httpContext.User);
+        if (userId is null)
+        {
+            return ApiResults.Problem(ErrorCodes.Unauthorized);
+        }
+
+        var (isValid, errorResult, _) = await ApiResults.ValidateAsync(validator, request, cancellationToken);
+        if (!isValid)
+        {
+            return errorResult!;
+        }
+
+        var result = await conversationService.GetHiddenConversationsAsync(
+            userId.Value, request.Pin, cancellationToken);
+        return ApiResults.FromResult(result, list => Results.Ok(list));
+    }
+
+    private static async Task<IResult> ChangeHiddenPinAsync(
+        ChangeHiddenPinRequest request,
+        IValidator<ChangeHiddenPinRequest> validator,
+        IConversationService conversationService,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUser.GetUserId(httpContext.User);
+        if (userId is null)
+        {
+            return ApiResults.Problem(ErrorCodes.Unauthorized);
+        }
+
+        var (isValid, errorResult, _) = await ApiResults.ValidateAsync(validator, request, cancellationToken);
+        if (!isValid)
+        {
+            return errorResult!;
+        }
+
+        var result = await conversationService.ChangeHiddenPinAsync(
+            userId.Value, request.CurrentPin, request.NewPin, cancellationToken);
         return result.Succeeded
             ? Results.NoContent()
             : ApiResults.Problem(result.ErrorCode ?? ErrorCodes.InternalError);

@@ -147,7 +147,12 @@ public record ConversationDto(
     IReadOnlyList<ConversationMemberDto> Members,
     MessageDto? LastMessage,
     bool IsMuted,
-    DateTimeOffset? MutedUntil);
+    DateTimeOffset? MutedUntil,
+    bool IsPinned = false,
+    DateTimeOffset? PinnedAt = null,
+    string? Category = null,
+    bool IsMarkedUnread = false,
+    bool IsHidden = false);
 
 /// <summary>Người còn lại trong hội thoại 1–1 (dùng cho danh sách hội thoại).</summary>
 public record ConversationPeerDto(
@@ -189,7 +194,12 @@ public record ConversationSummaryDto(
     int MemberCount,
     bool IsMuted,
     DateTimeOffset? MutedUntil,
-    string? AvatarUrl = null);
+    string? AvatarUrl = null,
+    bool IsPinned = false,
+    DateTimeOffset? PinnedAt = null,
+    string? Category = null,
+    bool IsMarkedUnread = false,
+    bool IsHidden = false);
 
 /// <summary>Một phương tiện hoặc tệp đã gửi trong hội thoại (dùng cho mục Ảnh/Video/Tài liệu đã gửi).</summary>
 public record ConversationMediaItemDto(
@@ -207,3 +217,33 @@ public record ConversationMediaItemDto(
     string? OriginalFilename = null,
     long SizeBytes = 0,
     decimal? DurationSeconds = null);
+
+/// <summary>Ghim hoặc bỏ ghim hội thoại (tối đa 5 hội thoại ghim theo từng người dùng).</summary>
+public record PinConversationRequest(bool IsPinned);
+
+/// <summary>Gán hoặc bỏ thẻ phân loại hội thoại (<c>null</c> = bỏ phân loại).</summary>
+public record SetConversationCategoryRequest(string? Category);
+
+/// <summary>Đánh dấu chưa đọc hoặc đã đọc thủ công cho hội thoại.</summary>
+public record MarkConversationUnreadRequest(bool IsUnread);
+
+/// <summary>Ẩn hoặc bỏ ẩn hội thoại; lần đầu ẩn cần cung cấp mã PIN 4 chữ số.</summary>
+public record HideConversationRequest(bool IsHidden, string? Pin = null);
+
+/// <summary>Xác thực mã PIN 4 chữ số để mở danh sách hội thoại đã ẩn.</summary>
+public record VerifyHiddenPinRequest(string Pin);
+
+/// <summary>Đổi mã PIN 4 chữ số của danh sách hội thoại đã ẩn.</summary>
+public record ChangeHiddenPinRequest(string CurrentPin, string NewPin);
+
+/// <summary>Trạng thái mã PIN và số lượng hội thoại đang ẩn của người dùng.</summary>
+public record HiddenPinStatusDto(bool HasPin, int HiddenCount);
+
+/// <summary>Trạng thái tùy chọn hộp thoại theo từng người dùng sau khi cập nhật.</summary>
+public record ConversationPreferenceDto(
+    Guid ConversationId,
+    bool IsPinned,
+    DateTimeOffset? PinnedAt,
+    string? Category,
+    bool IsMarkedUnread,
+    bool IsHidden);
