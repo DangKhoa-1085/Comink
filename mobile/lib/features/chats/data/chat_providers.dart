@@ -50,3 +50,13 @@ final pinnedMessagesProvider =
   }
   return PinnedMessages.fromJson(data.cast<String, dynamic>());
 });
+
+/// Trạng thái mã PIN và số lượng hội thoại đang ẩn của tôi.
+final hiddenPinStatusProvider =
+    FutureProvider.autoDispose<HiddenPinStatus>((ref) async {
+  final data = await ref.watch(apiClientProvider).get('/api/conversations/hidden/status');
+  if (data is! Map) {
+    throw const ApiException(code: 'INTERNAL_ERROR');
+  }
+  return HiddenPinStatus.fromJson(data.cast<String, dynamic>());
+});

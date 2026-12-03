@@ -94,6 +94,24 @@ class LastMessagePreview {
       );
 }
 
+/// Trạng thái mã PIN ẩn hội thoại và số lượng hội thoại đang ẩn của tôi.
+class HiddenPinStatus {
+  const HiddenPinStatus({
+    required this.hasPin,
+    required this.hiddenCount,
+  });
+
+  final bool hasPin;
+  final int hiddenCount;
+
+  factory HiddenPinStatus.fromJson(Map<String, dynamic> json) => HiddenPinStatus(
+        hasPin: json['hasPin'] == true,
+        hiddenCount: json['hiddenCount'] is int
+            ? json['hiddenCount'] as int
+            : int.tryParse(json['hiddenCount']?.toString() ?? '') ?? 0,
+      );
+}
+
 /// Một dòng trong danh sách hội thoại.
 class ConversationSummary {
   const ConversationSummary({
@@ -109,6 +127,12 @@ class ConversationSummary {
     this.isMuted = false,
     this.mutedUntil,
     this.isHidden = false,
+    this.isPinned = false,
+    this.pinnedAt,
+    this.category,
+    this.isMarkedUnread = false,
+    this.isBlockedByMe = false,
+    this.isBlockedByPeer = false,
   });
 
   final String id;
@@ -128,7 +152,19 @@ class ConversationSummary {
   /// Hội thoại được ẩn bằng mã PIN ở phía người dùng hiện tại.
   final bool isHidden;
 
+  /// Các tùy chọn hội thoại cá nhân hóa của tôi.
+  final bool isPinned;
+  final DateTime? pinnedAt;
+  final String? category;
+  final bool isMarkedUnread;
+
+  /// Trạng thái chặn giữa hai người (chỉ áp dụng cho hội thoại 1–1).
+  final bool isBlockedByMe;
+  final bool isBlockedByPeer;
+
   bool get isGroup => type == 'Group';
+  bool get hasUnread => unreadCount > 0 || isMarkedUnread;
+  bool get isBlocked => isBlockedByMe || isBlockedByPeer;
   String get displayTitle => isGroup ? (title ?? '') : (peer?.displayName ?? '');
   String? get avatarUrl => isGroup ? groupAvatarUrl : peer?.avatarUrl;
 
@@ -150,6 +186,12 @@ class ConversationSummary {
         isMuted: json['isMuted'] == true,
         mutedUntil: _parseDate(json['mutedUntil']),
         isHidden: json['isHidden'] == true,
+        isPinned: json['isPinned'] == true,
+        pinnedAt: _parseDate(json['pinnedAt']),
+        category: _cleanNullable(json['category']),
+        isMarkedUnread: json['isMarkedUnread'] == true,
+        isBlockedByMe: json['isBlockedByMe'] == true,
+        isBlockedByPeer: json['isBlockedByPeer'] == true,
       );
 
   static int _intValue(dynamic value) =>
@@ -167,6 +209,12 @@ class ConversationDetail {
     this.isMuted = false,
     this.mutedUntil,
     this.isHidden = false,
+    this.isPinned = false,
+    this.pinnedAt,
+    this.category,
+    this.isMarkedUnread = false,
+    this.isBlockedByMe = false,
+    this.isBlockedByPeer = false,
   });
 
   final String id;
@@ -177,8 +225,15 @@ class ConversationDetail {
   final bool isMuted;
   final DateTime? mutedUntil;
   final bool isHidden;
+  final bool isPinned;
+  final DateTime? pinnedAt;
+  final String? category;
+  final bool isMarkedUnread;
+  final bool isBlockedByMe;
+  final bool isBlockedByPeer;
 
   bool get isGroup => type == 'Group';
+  bool get isBlocked => isBlockedByMe || isBlockedByPeer;
 
   String displayTitle(String currentUserId) {
     if (isGroup) {
@@ -204,6 +259,12 @@ class ConversationDetail {
         isMuted: json['isMuted'] == true,
         mutedUntil: _parseDate(json['mutedUntil']),
         isHidden: json['isHidden'] == true,
+        isPinned: json['isPinned'] == true,
+        pinnedAt: _parseDate(json['pinnedAt']),
+        category: _cleanNullable(json['category']),
+        isMarkedUnread: json['isMarkedUnread'] == true,
+        isBlockedByMe: json['isBlockedByMe'] == true,
+        isBlockedByPeer: json['isBlockedByPeer'] == true,
       );
 }
 
@@ -214,6 +275,11 @@ class MessageAttachment {
     this.thumbnailUrl,
     this.width,
     this.height,
+    this.resourceType = 'Image',
+    this.mimeType,
+    this.originalFilename,
+    this.sizeBytes = 0,
+    this.durationSeconds,
   });
 
   final String url;
@@ -221,13 +287,31 @@ class MessageAttachment {
   final String? thumbnailUrl;
   final int? width;
   final int? height;
+  final String resourceType;
+  final String? mimeType;
+  final String? originalFilename;
+  final int sizeBytes;
+  final double? durationSeconds;
+
+  bool get isVideo => resourceType == 'Video';
+  bool get isFile => resourceType == 'File';
+  bool get isImage => !isVideo && !isFile;
 
   factory MessageAttachment.fromJson(Map<String, dynamic> json) => MessageAttachment(
         url: (json['url'] ?? '').toString(),
-        mediaId: json['mediaId']?.toString(),
-        thumbnailUrl: json['thumbnailUrl']?.toString(),
+        mediaId: _cleanNullable(json['mediaId']),
+        thumbnailUrl: _cleanNullable(json['thumbnailUrl']),
         width: json['width'] is int ? json['width'] as int : null,
         height: json['height'] is int ? json['height'] as int : null,
+        resourceType: (json['resourceType'] ?? 'Image').toString(),
+        mimeType: _cleanNullable(json['mimeType']),
+        originalFilename: _cleanNullable(json['originalFilename']),
+        sizeBytes: json['sizeBytes'] is int
+            ? json['sizeBytes'] as int
+            : int.tryParse(json['sizeBytes']?.toString() ?? '') ?? 0,
+        durationSeconds: json['durationSeconds'] is num
+            ? (json['durationSeconds'] as num).toDouble()
+            : double.tryParse(json['durationSeconds']?.toString() ?? ''),
       );
 }
 

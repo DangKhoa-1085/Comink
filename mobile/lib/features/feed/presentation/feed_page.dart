@@ -11,6 +11,7 @@ import '../../../core/models/paged_result.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/providers.dart';
 import '../../../core/widgets/app_avatar.dart';
+import '../../../core/widgets/media_viewers.dart';
 import '../../../core/widgets/states.dart';
 import '../../locket/data/locket_providers.dart';
 import '../../locket/presentation/locket_stage_card.dart';
@@ -438,7 +439,19 @@ class _PostImages extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    Widget image(PostMediaItem item) => ClipRRect(
+    final imageItems = media.where((item) => item.isImage).toList(growable: false);
+    final videoItems = media.where((item) => item.isVideo).toList(growable: false);
+    final imageUrls = imageItems.map((item) => item.url).toList(growable: false);
+
+    Widget imageTile(PostMediaItem item) {
+      final index = imageUrls.indexOf(item.url);
+      return GestureDetector(
+        onTap: () => showImageLightbox(
+          context,
+          urls: imageUrls,
+          initialIndex: index < 0 ? 0 : index,
+        ),
+        child: ClipRRect(
           borderRadius: BorderRadius.circular(10),
           child: Image.network(
             AppConfig.resolveMediaUrl(item.url),
@@ -449,22 +462,39 @@ class _PostImages extends StatelessWidget {
               child: Icon(Icons.broken_image_outlined, color: colors.outline),
             ),
           ),
-        );
-
-    if (media.length == 1) {
-      return SizedBox(height: 210, width: double.infinity, child: image(media.first));
+        ),
+      );
     }
 
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: media.length,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 6,
-        crossAxisSpacing: 6,
-      ),
-      itemBuilder: (context, index) => image(media[index]),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (imageItems.length == 1)
+          SizedBox(height: 210, width: double.infinity, child: imageTile(imageItems.first))
+        else if (imageItems.length > 1)
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: imageItems.length,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 6,
+              crossAxisSpacing: 6,
+            ),
+            itemBuilder: (context, index) => imageTile(imageItems[index]),
+          ),
+        for (final video in videoItems)
+          Padding(
+            padding: EdgeInsets.only(top: imageItems.isEmpty ? 0 : 8),
+            child: VideoAttachmentCard(
+              url: video.url,
+              thumbnailUrl: video.thumbnailUrl,
+              durationSeconds: video.durationSeconds,
+              title: video.originalFilename,
+              height: 200,
+            ),
+          ),
+      ],
     );
   }
 }
@@ -555,16 +585,21 @@ class _CreatePostDialog extends ConsumerStatefulWidget {
   ConsumerState<_CreatePostDialog> createState() => _CreatePostDialogState();
 }
 
-class _PickedImage {
-  const _PickedImage({required this.file, required this.bytes});
+class _PickedPostMedia {
+  const _PickedPostMedia({
+    required this.file,
+    required this.isVideo,
+    this.bytes,
+  });
 
   final XFile file;
-  final Uint8List bytes;
+  final bool isVideo;
+  final Uint8List? bytes;
 }
 
 class _CreatePostDialogState extends ConsumerState<_CreatePostDialog> {
   final _controller = TextEditingController();
-  final List<_PickedImage> _images = [];
+  final List<_PickedPostMedia> _media = [];
   String _visibility = 'Friends';
   bool _posting = false;
   bool _uploading = false;
@@ -581,7 +616,7 @@ class _CreatePostDialogState extends ConsumerState<_CreatePostDialog> {
       return;
     }
 
-    final remaining = MediaService.maxImagesPerPost - _images.length;
+    final remaining = MediaService.maxImagesPerPost - _media.length;
     if (remaining <= 0) {
       setState(() => _errorCode = 'feed_too_many_images');
       return;
@@ -600,7 +635,7 @@ class _CreatePostDialogState extends ConsumerState<_CreatePostDialog> {
           continue;
         }
         setState(() {
-          _images.add(_PickedImage(file: file, bytes: bytes));
+          _media.add(_PickedPostMedia(file: file, isVideo: false, bytes: bytes));
           _errorCode = null;
         });
       }
@@ -608,6 +643,36 @@ class _CreatePostDialogState extends ConsumerState<_CreatePostDialog> {
       if (files.length > remaining) {
         setState(() => _errorCode = 'feed_too_many_images');
       }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _errorCode = 'INTERNAL_ERROR');
+      }
+    }
+  }
+
+  Future<void> _pickVideo() async {
+    if (_posting) {
+      return;
+    }
+    if (_media.length >= MediaService.maxImagesPerPost) {
+      setState(() => _errorCode = 'feed_too_many_images');
+      return;
+    }
+
+    try {
+      final file = await ImagePicker().pickVideo(source: ImageSource.gallery);
+      if (file == null) {
+        return;
+      }
+      final size = await file.length();
+      if (size > MediaService.maxVideoBytes) {
+        setState(() => _errorCode = 'MEDIA_TOO_LARGE');
+        return;
+      }
+      setState(() {
+        _media.add(_PickedPostMedia(file: file, isVideo: true));
+        _errorCode = null;
+      });
     } catch (_) {
       if (mounted) {
         setState(() => _errorCode = 'INTERNAL_ERROR');
@@ -623,7 +688,7 @@ class _CreatePostDialogState extends ConsumerState<_CreatePostDialog> {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final content = _controller.text.trim();
-    if (content.isEmpty && _images.isEmpty) {
+    if (content.isEmpty && _media.isEmpty) {
       setState(() => _errorCode = 'feed_content_required');
       return;
     }
@@ -635,11 +700,11 @@ class _CreatePostDialogState extends ConsumerState<_CreatePostDialog> {
 
     try {
       final mediaIds = <String>[];
-      if (_images.isNotEmpty) {
+      if (_media.isNotEmpty) {
         setState(() => _uploading = true);
         mediaIds.addAll(
           await ref.read(mediaServiceProvider).uploadAll(
-                _images.map((image) => image.file).toList(growable: false),
+                _media.map((item) => item.file).toList(growable: false),
                 context: 'Post',
               ),
         );
@@ -706,31 +771,59 @@ class _CreatePostDialogState extends ConsumerState<_CreatePostDialog> {
                   errorText: errorText,
                 ),
               ),
-              if (_images.isNotEmpty) ...[
+              if (_media.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    for (var index = 0; index < _images.length; index++)
+                    for (var index = 0; index < _media.length; index++)
                       Stack(
                         children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: Image.memory(
-                              _images[index].bytes,
+                          if (!_media[index].isVideo && _media[index].bytes != null)
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image.memory(
+                                _media[index].bytes!,
+                                width: 78,
+                                height: 78,
+                                fit: BoxFit.cover,
+                              ),
+                            )
+                          else
+                            Container(
                               width: 78,
                               height: 78,
-                              fit: BoxFit.cover,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF0F172A),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(Icons.videocam, color: Colors.white, size: 26),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                                    child: Text(
+                                      _media[index].file.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 9.5,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
                           Positioned(
                             top: 2,
                             right: 2,
                             child: GestureDetector(
                               onTap: _posting
                                   ? null
-                                  : () => setState(() => _images.removeAt(index)),
+                                  : () => setState(() => _media.removeAt(index)),
                               child: Container(
                                 padding: const EdgeInsets.all(2),
                                 decoration: BoxDecoration(
@@ -747,16 +840,23 @@ class _CreatePostDialogState extends ConsumerState<_CreatePostDialog> {
                 ),
               ],
               const SizedBox(height: 8),
-              Row(
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   OutlinedButton.icon(
                     onPressed: _posting || _uploading ? null : _pickImages,
                     icon: const Icon(Icons.image_outlined, size: 18),
                     label: Text(l10n.t('feed_add_image')),
                   ),
-                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: _posting || _uploading ? null : _pickVideo,
+                    icon: const Icon(Icons.videocam_outlined, size: 18),
+                    label: Text(l10n.t('feed_add_video')),
+                  ),
                   Text(
-                    '${_images.length}/${MediaService.maxImagesPerPost}',
+                    '${_media.length}/${MediaService.maxImagesPerPost}',
                     style: TextStyle(
                       fontSize: 12,
                       color: Theme.of(context).colorScheme.onSurfaceVariant,

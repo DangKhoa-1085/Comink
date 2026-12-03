@@ -7,14 +7,19 @@ import '../../../core/i18n/app_localizations.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/providers.dart';
 import '../../../core/widgets/app_avatar.dart';
+import '../../../core/widgets/media_viewers.dart';
 import '../../../core/widgets/states.dart';
 import '../../auth/data/session_controller.dart';
 import '../../feed/data/feed_providers.dart';
 import '../../feed/domain/post.dart';
 import '../../feed/presentation/comments_sheet.dart';
 import '../../friends/data/friends_providers.dart';
+import '../../friends/presentation/block_user_dialog.dart';
+import '../../locket/data/locket_providers.dart';
 import '../data/public_profile_providers.dart';
 import '../domain/public_profile.dart';
+import '../../chats/data/chat_providers.dart';
+import 'albums_section.dart';
 
 /// Hồ sơ công khai của người dùng khác: ảnh bìa thương hiệu, kết bạn, theo dõi, nhắn tin và bài viết.
 class PublicUserPage extends ConsumerWidget {
@@ -27,6 +32,10 @@ class PublicUserPage extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
     final profile = ref.watch(publicProfileProvider(userId));
+    final currentUserId = ref.watch(sessionControllerProvider).user?.id;
+    final profileValue = profile.asData?.value;
+    final isSelf = profileValue != null && profileValue.id == currentUserId;
+    final isBlockedByMe = profileValue?.relationship.isBlockedByMe ?? false;
 
     return Scaffold(
       appBar: AppBar(
@@ -35,6 +44,36 @@ class PublicUserPage extends ConsumerWidget {
           style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
         ),
         shape: Border(bottom: BorderSide(color: colors.outlineVariant)),
+        actions: [
+          if (profileValue != null && !isSelf)
+            PopupMenuButton<String>(
+              onSelected: (value) async {
+                if (value == 'block') {
+                  final ok = await showBlockUserConfirmDialog(
+                    context,
+                    displayName: profileValue.displayName,
+                  );
+                  if (ok && context.mounted) {
+                    await _blockUser(context, ref, profileValue.id);
+                  }
+                } else if (value == 'unblock') {
+                  await _unblockUser(context, ref, profileValue.id);
+                }
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: isBlockedByMe ? 'unblock' : 'block',
+                  child: Text(
+                    isBlockedByMe ? l10n.t('block_unblock') : l10n.t('block_action'),
+                    style: TextStyle(
+                      color: isBlockedByMe ? colors.primary : colors.error,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+        ],
       ),
       body: profile.when(
         data: (value) => _PublicProfileView(profile: value),
@@ -49,6 +88,48 @@ class PublicUserPage extends ConsumerWidget {
       ),
     );
   }
+  Future<void> _blockUser(BuildContext context, WidgetRef ref, String targetId) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(apiClientProvider).post('/api/blocks/$targetId');
+      _invalidateUserBlock(ref, targetId);
+      if (context.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.t('block_success'))));
+      }
+    } on ApiException catch (error) {
+      if (context.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.error(error.code))));
+      }
+    }
+  }
+
+  Future<void> _unblockUser(BuildContext context, WidgetRef ref, String targetId) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(apiClientProvider).delete('/api/blocks/$targetId');
+      _invalidateUserBlock(ref, targetId);
+      if (context.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.t('block_unblocked_success'))));
+      }
+    } on ApiException catch (error) {
+      if (context.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.error(error.code))));
+      }
+    }
+  }
+}
+
+void _invalidateUserBlock(WidgetRef ref, String targetId) {
+  ref.invalidate(publicProfileProvider(targetId));
+  ref.invalidate(userPostsProvider(targetId));
+  ref.invalidate(friendsProvider);
+  ref.invalidate(incomingFriendRequestsProvider);
+  ref.invalidate(blockedUsersProvider);
+  ref.invalidate(conversationsProvider);
+  ref.invalidate(feedProvider);
+  ref.invalidate(locketsProvider);
 }
 
 class _PublicProfileView extends ConsumerWidget {
@@ -63,6 +144,9 @@ class _PublicProfileView extends ConsumerWidget {
     final posts = ref.watch(userPostsProvider(profile.id));
     final isSelf = ref.watch(sessionControllerProvider).user?.id == profile.id;
     final friendship = profile.relationship.friendship;
+    final isBlockedByMe = profile.relationship.isBlockedByMe;
+    final isBlockingMe = profile.relationship.isBlockingMe;
+    final isBlocked = isBlockedByMe || isBlockingMe;
     final joinedDate = MaterialLocalizations.of(context).formatShortDate(profile.createdAt);
 
     return RefreshIndicator(
@@ -210,7 +294,47 @@ class _PublicProfileView extends ConsumerWidget {
                           ),
                         ],
                       ),
-                      if (!isSelf) ...[
+                      if (!isSelf && isBlocked) ...[
+                        const SizedBox(height: 14),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceContainerLow,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: colors.outlineVariant),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.block_outlined,
+                                size: 20,
+                                color: isBlockedByMe ? colors.error : colors.onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  isBlockedByMe
+                                      ? l10n.t('block_profile_blocked_by_me', {
+                                          'name': profile.displayName,
+                                        })
+                                      : l10n.t('block_profile_blocked_by_peer'),
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                              if (isBlockedByMe) ...[
+                                const SizedBox(width: 8),
+                                FilledButton.tonal(
+                                  onPressed: () => _unblock(context, ref),
+                                  child: Text(l10n.t('block_unblock')),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ] else if (!isSelf) ...[
                         const SizedBox(height: 14),
                         Row(
                           children: [
@@ -235,13 +359,26 @@ class _PublicProfileView extends ConsumerWidget {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton.tonalIcon(
-                            onPressed: friendship == 'Friends' ? () => _openChat(context, ref) : null,
-                            icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                            label: Text(l10n.t('profile_message')),
-                          ),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: FilledButton.tonalIcon(
+                                onPressed:
+                                    friendship == 'Friends' ? () => _openChat(context, ref) : null,
+                                icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                                label: Text(l10n.t('profile_message')),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            OutlinedButton.icon(
+                              onPressed: () => _confirmBlock(context, ref),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: colors.error,
+                              ),
+                              icon: const Icon(Icons.block_outlined, size: 18),
+                              label: Text(l10n.t('block_action')),
+                            ),
+                          ],
                         ),
                         if (friendship != 'Friends')
                           Padding(
@@ -259,34 +396,38 @@ class _PublicProfileView extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(height: 18),
-          Text(
-            l10n.t('profile_posts'),
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 8),
-          posts.when(
-            data: (items) => items.isEmpty
-                ? EmptyState(
-                    message: l10n.t('profile_no_posts'),
-                    icon: Icons.article_outlined,
-                  )
-                : Column(
-                    children: [
-                      for (final post in items)
-                        _PublicPostCard(post: post, userId: profile.id),
-                    ],
-                  ),
-            loading: () => const Padding(
-              padding: EdgeInsets.all(20),
-              child: Center(child: CircularProgressIndicator()),
+          if (!isBlocked) ...[
+            const SizedBox(height: 14),
+            AlbumsSection(userId: profile.id, isOwner: false),
+            const SizedBox(height: 18),
+            Text(
+              l10n.t('profile_posts'),
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
             ),
-            error: (error, _) => ErrorState(
-              message: l10n.error(error is ApiException ? error.code : 'INTERNAL_ERROR'),
-              retryLabel: l10n.t('common_retry'),
-              onRetry: () => ref.invalidate(userPostsProvider(profile.id)),
+            const SizedBox(height: 8),
+            posts.when(
+              data: (items) => items.isEmpty
+                  ? EmptyState(
+                      message: l10n.t('profile_no_posts'),
+                      icon: Icons.article_outlined,
+                    )
+                  : Column(
+                      children: [
+                        for (final post in items)
+                          _PublicPostCard(post: post, userId: profile.id),
+                      ],
+                    ),
+              loading: () => const Padding(
+                padding: EdgeInsets.all(20),
+                child: Center(child: CircularProgressIndicator()),
+              ),
+              error: (error, _) => ErrorState(
+                message: l10n.error(error is ApiException ? error.code : 'INTERNAL_ERROR'),
+                retryLabel: l10n.t('common_retry'),
+                onRetry: () => ref.invalidate(userPostsProvider(profile.id)),
+              ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -351,6 +492,46 @@ class _PublicProfileView extends ConsumerWidget {
       messenger.showSnackBar(SnackBar(content: Text(l10n.t('profile_friend_sent'))));
     } on ApiException catch (error) {
       messenger.showSnackBar(SnackBar(content: Text(l10n.error(error.code))));
+    }
+  }
+
+  Future<void> _confirmBlock(BuildContext context, WidgetRef ref) async {
+    final ok = await showBlockUserConfirmDialog(
+      context,
+      displayName: profile.displayName,
+    );
+    if (!ok || !context.mounted) {
+      return;
+    }
+
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(apiClientProvider).post('/api/blocks/${profile.id}');
+      _invalidateUserBlock(ref, profile.id);
+      if (context.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.t('block_success'))));
+      }
+    } on ApiException catch (error) {
+      if (context.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.error(error.code))));
+      }
+    }
+  }
+
+  Future<void> _unblock(BuildContext context, WidgetRef ref) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(apiClientProvider).delete('/api/blocks/${profile.id}');
+      _invalidateUserBlock(ref, profile.id);
+      if (context.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.t('block_unblocked_success'))));
+      }
+    } on ApiException catch (error) {
+      if (context.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.error(error.code))));
+      }
     }
   }
 
@@ -443,15 +624,37 @@ class _PublicPostCard extends ConsumerWidget {
               for (final item in post.media)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 4),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.network(
-                      AppConfig.resolveMediaUrl(item.url),
-                      height: 180,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                    ),
-                  ),
+                  child: item.isVideo
+                      ? VideoAttachmentCard(
+                          url: item.url,
+                          thumbnailUrl: item.thumbnailUrl,
+                          durationSeconds: item.durationSeconds,
+                          title: item.originalFilename,
+                          height: 180,
+                        )
+                      : GestureDetector(
+                          onTap: () {
+                            final imgs = post.media
+                                .where((mediaItem) => mediaItem.isImage)
+                                .map((mediaItem) => mediaItem.url)
+                                .toList(growable: false);
+                            final idx = imgs.indexOf(item.url);
+                            showImageLightbox(
+                              context,
+                              urls: imgs,
+                              initialIndex: idx < 0 ? 0 : idx,
+                            );
+                          },
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.network(
+                              AppConfig.resolveMediaUrl(item.url),
+                              height: 180,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                            ),
+                          ),
+                        ),
                 ),
             ],
             if (post.sharedPost != null) ...[
