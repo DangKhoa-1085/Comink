@@ -454,6 +454,15 @@ class AppLocalizations {
       'error_MESSAGING_NOT_FRIENDS': 'Bạn cần kết bạn trước khi nhắn tin.',
       'error_MEDIA_UNSUPPORTED_TYPE': 'Chỉ nhận ảnh JPEG, PNG hoặc WebP.',
       'error_MEDIA_TOO_LARGE': 'Mỗi ảnh tối đa 5 MB.',
+      'chat_alert_now': 'Vừa xong',
+      'chat_alert_new_message': 'Tin nhắn mới',
+      'chat_alert_media': 'Đã gửi tệp đính kèm',
+      'chat_alert_call': 'Cuộc gọi',
+      'notification_reply': 'Trả lời',
+      'notification_reply_hint': 'Nhập tin nhắn...',
+      'profile_message_alerts': 'Thông báo tin nhắn mới',
+      'profile_message_alerts_desc':
+          'Hiện thông báo khi có người nhắn (tự ẩn với hộp thoại đã ẩn hoặc tắt chuông)',
       'error_MEDIA_UPLOAD_FAILED': 'Không tải được ảnh. Kiểm tra kết nối và thử lại.',
     },
     'en': {
@@ -865,6 +874,15 @@ class AppLocalizations {
       'error_MESSAGING_NOT_FRIENDS': 'You need to be friends before messaging.',
       'error_MEDIA_UNSUPPORTED_TYPE': 'Only JPEG, PNG or WebP images are supported.',
       'error_MEDIA_TOO_LARGE': 'Each image must be at most 5 MB.',
+      'chat_alert_now': 'Just now',
+      'chat_alert_new_message': 'New message',
+      'chat_alert_media': 'Sent an attachment',
+      'chat_alert_call': 'Call',
+      'notification_reply': 'Reply',
+      'notification_reply_hint': 'Type a reply...',
+      'profile_message_alerts': 'New message alerts',
+      'profile_message_alerts_desc':
+          'Show alerts for incoming messages (off for muted or hidden chats)',
       'error_MEDIA_UPLOAD_FAILED': 'Could not upload the image. Check your connection and try again.',
     },
   };

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Camera, Loader2, LogOut, Moon, Save, Sun, Trash2 } from 'lucide-react'
+import { Bell, BellOff, Camera, Loader2, LogOut, Moon, Save, Sun, Trash2, Volume2, VolumeX } from 'lucide-react'
 import { mediaApi } from '../api/media'
 import { usersApi } from '../api/users'
 import type { MyProfile } from '../api/types'
@@ -13,6 +13,7 @@ import { translateErrorCode } from '../lib/errorMessages'
 import { profileSchema, type ProfileFormValues } from '../lib/validation'
 import { useAuthStore } from '../stores/authStore'
 import { imageViewer } from '../stores/imageViewerStore'
+import { useMessageAlertStore } from '../stores/messageAlertStore'
 import { toast } from '../stores/toastStore'
 import { useLanguage, type SupportedLanguage } from '../hooks/useLanguage'
 import { useTheme } from '../hooks/useTheme'
@@ -41,6 +42,14 @@ export function ProfilePage() {
   const logout = useAuthStore((state) => state.logout)
   const { current, changeLanguage } = useLanguage()
   const { isDark, toggleTheme } = useTheme()
+  const messageAlertsEnabled = useMessageAlertStore((state) => state.enabled)
+  const setMessageAlertsEnabled = useMessageAlertStore((state) => state.setEnabled)
+  const messageSoundEnabled = useMessageAlertStore((state) => state.soundEnabled)
+  const setMessageSoundEnabled = useMessageAlertStore((state) => state.setSoundEnabled)
+  const supportsBrowserNotifications = typeof window !== 'undefined' && 'Notification' in window
+  const [browserPermission, setBrowserPermission] = useState<NotificationPermission>(() =>
+    supportsBrowserNotifications ? Notification.permission : 'denied',
+  )
   const [tab, setTab] = useState<ProfileTab>('edit')
   const [uploadingTarget, setUploadingTarget] = useState<ImageTarget | null>(null)
   const avatarInputRef = useRef<HTMLInputElement | null>(null)
@@ -523,6 +532,86 @@ export function ProfilePage() {
               {isDark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4 text-sky-600" />}
               <span>{isDark ? t('nav.theme_dark') : t('nav.theme_light')}</span>
             </Button>
+          </div>
+
+          <div className="space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+            <h2 className="text-sm font-bold">{t('profile.notifications_title')}</h2>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 dark:bg-[#1A2234]">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  {t('profile.message_alerts_label')}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {t('profile.message_alerts_desc')}
+                </p>
+              </div>
+              <Button
+                variant={messageAlertsEnabled ? 'primary' : 'outline'}
+                size="sm"
+                onClick={() => setMessageAlertsEnabled(!messageAlertsEnabled)}
+              >
+                {messageAlertsEnabled ? <Bell className="h-4 w-4" /> : <BellOff className="h-4 w-4" />}
+                <span>{messageAlertsEnabled ? t('nav.state_on') : t('nav.state_off')}</span>
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 dark:bg-[#1A2234]">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  {t('profile.message_sound_label')}
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {t('profile.message_sound_desc')}
+                </p>
+              </div>
+              <Button
+                variant={messageSoundEnabled && messageAlertsEnabled ? 'primary' : 'outline'}
+                size="sm"
+                disabled={!messageAlertsEnabled}
+                onClick={() => setMessageSoundEnabled(!messageSoundEnabled)}
+              >
+                {messageSoundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+                <span>{messageSoundEnabled ? t('nav.state_on') : t('nav.state_off')}</span>
+              </Button>
+            </div>
+
+            {supportsBrowserNotifications && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 dark:bg-[#1A2234]">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    {t('profile.browser_notification_label')}
+                  </p>
+                </div>
+                {browserPermission === 'default' ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      void Notification.requestPermission().then((next) => {
+                        setBrowserPermission(next)
+                      })
+                    }}
+                  >
+                    <Bell className="h-4 w-4" />
+                    <span>{t('profile.browser_notification_enable')}</span>
+                  </Button>
+                ) : (
+                  <span
+                    className={cn(
+                      'rounded-lg px-2.5 py-1 text-xs font-semibold',
+                      browserPermission === 'granted'
+                        ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+                        : 'bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400',
+                    )}
+                  >
+                    {browserPermission === 'granted'
+                      ? t('profile.browser_notification_granted')
+                      : t('profile.browser_notification_denied')}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">

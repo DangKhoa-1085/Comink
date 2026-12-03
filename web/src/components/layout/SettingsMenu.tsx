@@ -1,9 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { Download, Globe, LogOut, Moon, Settings, Smartphone, Sun, UserCog, X } from 'lucide-react'
+import {
+  Bell,
+  BellOff,
+  Download,
+  Globe,
+  LogOut,
+  Moon,
+  Settings,
+  Smartphone,
+  Sun,
+  UserCog,
+  X,
+} from 'lucide-react'
 import { APK_DOWNLOAD_URL } from '../../config/env'
 import { useAuthStore } from '../../stores/authStore'
+import { useMessageAlertStore } from '../../stores/messageAlertStore'
 import { useTheme } from '../../hooks/useTheme'
 import { useLanguage, type SupportedLanguage } from '../../hooks/useLanguage'
 import { toast } from '../../stores/toastStore'
@@ -26,6 +39,8 @@ export function SettingsMenu({ placement, compact = false }: SettingsMenuProps) 
   const { isDark, toggleTheme } = useTheme()
   const { current, changeLanguage } = useLanguage()
   const logout = useAuthStore((state) => state.logout)
+  const messageAlertsEnabled = useMessageAlertStore((state) => state.enabled)
+  const setMessageAlertsEnabled = useMessageAlertStore((state) => state.setEnabled)
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement | null>(null)
 
@@ -168,6 +183,31 @@ export function SettingsMenu({ placement, compact = false }: SettingsMenuProps) 
               ))}
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setMessageAlertsEnabled(!messageAlertsEnabled)}
+            className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 font-semibold text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <span className="flex items-center gap-2">
+              {messageAlertsEnabled ? (
+                <Bell className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+              ) : (
+                <BellOff className="h-4 w-4 text-slate-400" />
+              )}
+              <span>{t('nav.message_alerts')}</span>
+            </span>
+            <span
+              className={cn(
+                'rounded-lg px-2 py-0.5 font-bold',
+                messageAlertsEnabled
+                  ? 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300'
+                  : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
+              )}
+            >
+              {messageAlertsEnabled ? t('nav.state_on') : t('nav.state_off')}
+            </span>
+          </button>
 
           <button
             type="button"

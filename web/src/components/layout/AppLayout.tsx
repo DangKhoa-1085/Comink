@@ -15,6 +15,7 @@ import type { AuthUser } from '../../api/types'
 import { useChatConnection } from '../../hooks/useChatConnection'
 import { useIncomingRequestIds } from '../../hooks/useIncomingRequestIds'
 import { IncomingCallModal } from '../calls/IncomingCallModal'
+import { MessageAlertHost } from '../chat/MessageAlertHost'
 import { ImageLightbox } from '../ui/ImageLightbox'
 import { MediaPreviewModal } from '../ui/MediaPreviewModal'
 import { cn } from '../../lib/utils'
@@ -309,6 +310,7 @@ function AuthenticatedShell({
       </div>
 
       <IncomingCallModal />
+      <MessageAlertHost />
       <ToastContainer />
       <ImageLightbox />
       <MediaPreviewModal />

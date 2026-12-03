@@ -104,6 +104,12 @@ public class FcmPushSenderTests
         Assert.Equal("device-token-1", message.GetProperty("token").GetString());
         Assert.Equal("Tin nhắn mới", message.GetProperty("notification").GetProperty("title").GetString());
         Assert.Equal("high", message.GetProperty("android").GetProperty("priority").GetString());
+        Assert.Equal(
+            "comink_messages_v2",
+            message.GetProperty("android").GetProperty("notification").GetProperty("channel_id").GetString());
+        Assert.Equal(
+            "comink_marimba",
+            message.GetProperty("android").GetProperty("notification").GetProperty("sound").GetString());
         Assert.Equal("c1", message.GetProperty("data").GetProperty("conversationId").GetString());
     }
 

@@ -108,6 +108,7 @@ class ConversationSummary {
     this.lastMessageAt,
     this.isMuted = false,
     this.mutedUntil,
+    this.isHidden = false,
   });
 
   final String id;
@@ -123,6 +124,9 @@ class ConversationSummary {
   /// Trạng thái tắt thông báo của chính tôi (NC Ưu tiên 2).
   final bool isMuted;
   final DateTime? mutedUntil;
+
+  /// Hội thoại được ẩn bằng mã PIN ở phía người dùng hiện tại.
+  final bool isHidden;
 
   bool get isGroup => type == 'Group';
   String get displayTitle => isGroup ? (title ?? '') : (peer?.displayName ?? '');
@@ -145,6 +149,7 @@ class ConversationSummary {
             DateTime.tryParse((json['lastMessageAt'] ?? '').toString())?.toLocal(),
         isMuted: json['isMuted'] == true,
         mutedUntil: _parseDate(json['mutedUntil']),
+        isHidden: json['isHidden'] == true,
       );
 
   static int _intValue(dynamic value) =>
@@ -161,6 +166,7 @@ class ConversationDetail {
     this.avatarUrl,
     this.isMuted = false,
     this.mutedUntil,
+    this.isHidden = false,
   });
 
   final String id;
@@ -170,6 +176,7 @@ class ConversationDetail {
   final List<ConversationPeer> members;
   final bool isMuted;
   final DateTime? mutedUntil;
+  final bool isHidden;
 
   bool get isGroup => type == 'Group';
 
@@ -196,6 +203,7 @@ class ConversationDetail {
             .toList(growable: false),
         isMuted: json['isMuted'] == true,
         mutedUntil: _parseDate(json['mutedUntil']),
+        isHidden: json['isHidden'] == true,
       );
 }
 

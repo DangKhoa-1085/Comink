@@ -54,6 +54,7 @@ public class MessageService : IMessageService
             {
                 m.UserId,
                 m.MutedUntil,
+                m.IsHidden,
                 m.IsMarkedUnread,
                 DisplayName = m.UserId == currentUserId
                     ? (m.User.Profile != null ? m.User.Profile.DisplayName : m.User.UserName)
@@ -248,9 +249,10 @@ public class MessageService : IMessageService
         var memberUserIds = members.Select(m => m.UserId).ToList();
         await _notifier.MessageCreatedAsync(conversationId, memberUserIds, dto, cancellationToken);
 
-        // 7) Push cho người nhận khi không mở app; không chặn phản hồi HTTP ở runtime thật.
+        // 7) Push cho người nhận khi không mở app (bỏ qua hội thoại ẩn bằng PIN hoặc đã tắt chuông);
+        //    không chặn phản hồi HTTP ở runtime thật.
         var recipientIds = members
-            .Where(m => m.UserId != currentUserId && !MuteRules.IsMuted(m.MutedUntil, now))
+            .Where(m => m.UserId != currentUserId && !m.IsHidden && !MuteRules.IsMuted(m.MutedUntil, now))
             .Select(m => m.UserId)
             .ToList();
 
@@ -1192,11 +1194,11 @@ public class MessageService : IMessageService
         var members = await _db.ConversationMembers
             .AsNoTracking()
             .Where(m => m.ConversationId == conversationId && m.LeftAt == null && m.UserId != senderId)
-            .Select(m => new { m.UserId, m.MutedUntil })
+            .Select(m => new { m.UserId, m.MutedUntil, m.IsHidden })
             .ToListAsync(cancellationToken);
 
         var recipientIds = members
-            .Where(m => !MuteRules.IsMuted(m.MutedUntil, now))
+            .Where(m => !m.IsHidden && !MuteRules.IsMuted(m.MutedUntil, now))
             .Select(m => m.UserId)
             .ToList();
 

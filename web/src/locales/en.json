@@ -72,7 +72,10 @@
     "theme": "Theme",
     "theme_light": "Light",
     "theme_dark": "Dark",
-    "language": "Language"
+    "language": "Language",
+    "message_alerts": "Message alerts",
+    "state_on": "On",
+    "state_off": "Off"
   },
   "apk": {
     "title": "Comink Android",
@@ -143,7 +146,16 @@
     "remove_cover": "Remove cover",
     "uploading_image": "Uploading image...",
     "avatar_updated": "Avatar updated",
-    "cover_updated": "Cover photo updated"
+    "cover_updated": "Cover photo updated",
+    "notifications_title": "Message notifications",
+    "message_alerts_label": "Show alerts for new messages",
+    "message_alerts_desc": "Automatically suppressed for muted or PIN-hidden conversations.",
+    "message_sound_label": "Play message sound",
+    "message_sound_desc": "Play a soft chime when a new message arrives.",
+    "browser_notification_label": "Browser notifications in background tab",
+    "browser_notification_enable": "Allow in browser",
+    "browser_notification_granted": "Allowed",
+    "browser_notification_denied": "Blocked by browser"
   },
   "admin": {
     "title": "User administration",
@@ -439,7 +451,14 @@
       "pin_mismatch": "PIN confirmation does not match."
     },
     "blocked_by_me_banner": "You blocked {{name}}. Neither of you can send new messages or start a call.",
-    "blocked_by_peer_banner": "You cannot message or call this user."
+    "blocked_by_peer_banner": "You cannot message or call this user.",
+    "alert_now": "Just now",
+    "alert_dismiss": "Dismiss message alert",
+    "alert_new_message": "New message",
+    "alert_image": "Sent a photo",
+    "alert_video": "Sent a video",
+    "alert_file": "Sent an attachment",
+    "alert_call": "Call"
   },
   "social": {
     "feed": "Feed",

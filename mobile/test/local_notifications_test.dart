@@ -88,4 +88,13 @@ void main() {
       expect(trayNotificationId(const NotificationPayload()) >= 0, isTrue);
     });
   });
+
+  group('LocalNotifications config', () {
+    test('sử dụng kênh v2 kèm âm Mộc Cầm Ấm và action trả lời nhanh', () {
+      expect(LocalNotifications.channelId, 'comink_messages_v2');
+      expect(LocalNotifications.foregroundChannelId, 'comink_messages_foreground');
+      expect(LocalNotifications.soundResourceName, 'comink_marimba');
+      expect(LocalNotifications.replyActionId, 'reply_message');
+    });
+  });
 }

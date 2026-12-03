@@ -72,7 +72,10 @@
     "theme": "Giao diện",
     "theme_light": "Sáng",
     "theme_dark": "Tối",
-    "language": "Ngôn ngữ"
+    "language": "Ngôn ngữ",
+    "message_alerts": "Thông báo tin nhắn",
+    "state_on": "Bật",
+    "state_off": "Tắt"
   },
   "apk": {
     "title": "Comink Android",
@@ -143,7 +146,16 @@
     "remove_cover": "Gỡ ảnh bìa",
     "uploading_image": "Đang tải ảnh...",
     "avatar_updated": "Đã cập nhật ảnh đại diện",
-    "cover_updated": "Đã cập nhật ảnh bìa"
+    "cover_updated": "Đã cập nhật ảnh bìa",
+    "notifications_title": "Thông báo tin nhắn",
+    "message_alerts_label": "Hiện thông báo khi có tin nhắn mới",
+    "message_alerts_desc": "Tự động ẩn với hội thoại đã tắt thông báo hoặc hội thoại ẩn bằng mã PIN.",
+    "message_sound_label": "Phát âm thanh tin nhắn",
+    "message_sound_desc": "Phát tiếng chuông nhẹ khi nhận tin nhắn mới.",
+    "browser_notification_label": "Thông báo trình duyệt khi ẩn tab",
+    "browser_notification_enable": "Bật quyền trình duyệt",
+    "browser_notification_granted": "Đã cấp quyền",
+    "browser_notification_denied": "Trình duyệt đang chặn"
   },
   "admin": {
     "title": "Quản trị người dùng",
@@ -438,7 +450,14 @@
       "pin_mismatch": "Mã PIN xác nhận không khớp."
     },
     "blocked_by_me_banner": "Bạn đã chặn {{name}}. Hai bên không thể gửi tin nhắn mới hoặc gọi cho nhau.",
-    "blocked_by_peer_banner": "Bạn không thể nhắn tin hoặc gọi cho người dùng này."
+    "blocked_by_peer_banner": "Bạn không thể nhắn tin hoặc gọi cho người dùng này.",
+    "alert_now": "Vừa xong",
+    "alert_dismiss": "Đóng thông báo tin nhắn",
+    "alert_new_message": "Tin nhắn mới",
+    "alert_image": "Đã gửi một hình ảnh",
+    "alert_video": "Đã gửi một video",
+    "alert_file": "Đã gửi một tệp đính kèm",
+    "alert_call": "Cuộc gọi"
   },
   "social": {
     "feed": "Bảng tin",
