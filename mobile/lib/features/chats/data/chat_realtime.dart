@@ -53,6 +53,8 @@ class ChatRealtime {
   Timer? _pingTimer;
   final StreamController<CallRealtimeSignal> _callEvents =
       StreamController<CallRealtimeSignal>.broadcast();
+  final StreamController<Map<String, dynamic>> _messageEvents =
+      StreamController<Map<String, dynamic>>.broadcast();
 
   /// conversationId → userId → thời điểm hết hạn khỏi trạng thái "đang nhập".
   final Map<String, Map<String, DateTime>> _typing = {};
@@ -61,6 +63,9 @@ class ChatRealtime {
 
   /// Sự kiện CallIncoming/CallUpdated/CallEnded để `CallController` xử lý.
   Stream<CallRealtimeSignal> get callEvents => _callEvents.stream;
+
+  /// Sự kiện `MessageCreated` thô để hiển thị thông báo nổi khi đang mở ứng dụng.
+  Stream<Map<String, dynamic>> get messageEvents => _messageEvents.stream;
 
   /// Bắn mỗi khi danh sách người đang gõ thay đổi (UI gọi `setState`).
   Stream<void> get typingChanges => _typingChanges.stream;
@@ -200,6 +205,7 @@ class ChatRealtime {
     _clearTyping();
     _typingTimers.clear();
     unawaited(_callEvents.close());
+    unawaited(_messageEvents.close());
     unawaited(_typingChanges.close());
   }
 
@@ -260,6 +266,9 @@ class ChatRealtime {
     _ref.invalidate(conversationsProvider);
     if (conversationId != null && conversationId.isNotEmpty) {
       _ref.invalidate(messagesProvider(conversationId));
+    }
+    if (!_messageEvents.isClosed) {
+      _messageEvents.add(data);
     }
   }
 

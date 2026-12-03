@@ -122,7 +122,8 @@ public class FcmPushSender : IPushSender, IDisposable
                     ["priority"] = notification.HighPriority ? "high" : "normal",
                     ["notification"] = new Dictionary<string, string>
                     {
-                        ["sound"] = "default",
+                        ["channel_id"] = "comink_messages_v2",
+                        ["sound"] = "comink_marimba",
                     },
                 },
                 ["apns"] = new Dictionary<string, object>

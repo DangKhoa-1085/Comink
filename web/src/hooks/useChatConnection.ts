@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import type { HubConnection } from '@microsoft/signalr'
 import {
+  conversationsApi,
   type ChatMessage,
   type Conversation,
   type ConversationSummary,
@@ -13,6 +15,7 @@ import {
 import type { PagedResult } from '../api/types'
 import type { CallDto } from '../api/calls'
 import type { NotificationItem } from '../api/notifications'
+import { formatCallMessage } from '../lib/callFormat'
 import {
   createChatConnection,
   FRIENDSHIP_CHANGED_EVENT,
@@ -30,9 +33,11 @@ import {
   TYPING_CHANGED_EVENT,
 } from '../lib/chatConnection'
 import { appendMessageToCache, replaceMessageInCache, syncMissedMessages } from '../lib/messageCache'
+import { playMessageAlertSound } from '../lib/messageSound'
 import i18n from '../lib/i18n'
 import { useAuthStore } from '../stores/authStore'
 import { useCallStore } from '../stores/callStore'
+import { useMessageAlertStore } from '../stores/messageAlertStore'
 import { useTypingStore } from '../stores/typingStore'
 import { toast } from '../stores/toastStore'
 
@@ -82,10 +87,16 @@ declare global {
  */
 export function useChatConnection(enabled: boolean): ChatConnectionState {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const navigateRef = useRef(navigate)
   const [isConnected, setIsConnected] = useState(false)
   const [wasConnected, setWasConnected] = useState(false)
   // Công cụ dev cần truy cập kết nối hiện tại (đặt lại trong effect bên dưới).
   const controlRef = useRef<Window['__cominkChat']>(undefined)
+
+  useEffect(() => {
+    navigateRef.current = navigate
+  }, [navigate])
 
   useEffect(() => {
     if (!enabled) {
@@ -121,6 +132,141 @@ export function useChatConnection(enabled: boolean): ChatConnectionState {
       void queryClient.invalidateQueries({ queryKey: ['lockets'], refetchType: 'all' })
     }
 
+    const findConversationSummary = (conversationId: string): ConversationSummary | undefined => {
+      const queries = queryClient.getQueriesData<InfiniteData<PagedResult<ConversationSummary>>>({
+        queryKey: ['conversations'],
+      })
+      for (const [, cached] of queries) {
+        if (!cached) {
+          continue
+        }
+        for (const page of cached.pages) {
+          const found = page.items.find((item) => item.id === conversationId)
+          if (found) {
+            return found
+          }
+        }
+      }
+      return undefined
+    }
+
+    const formatIncomingPreview = (message: ChatMessage): string => {
+      if (message.type === 'Call') {
+        return formatCallMessage(message.content, i18n.t.bind(i18n))
+      }
+
+      const trimmed = message.content?.trim()
+      if (trimmed) {
+        return trimmed
+      }
+
+      if (message.attachments.length > 0) {
+        const resourceType = message.attachments[0]?.resourceType
+        if (resourceType === 'Video') {
+          return i18n.t('chat.alert_video')
+        }
+        if (resourceType === 'File') {
+          return i18n.t('chat.alert_file')
+        }
+        return i18n.t('chat.alert_image')
+      }
+
+      return i18n.t('chat.alert_new_message')
+    }
+
+    const notifyIncomingMessage = async (message: ChatMessage) => {
+      const { enabled: alertsEnabled, soundEnabled } = useMessageAlertStore.getState()
+      if (!alertsEnabled) {
+        return
+      }
+
+      const me = useAuthStore.getState().user
+      if (!me || message.senderId === me.id || message.type === 'System' || message.deletedAt !== null) {
+        return
+      }
+
+      const targetPath = `/messages/${message.conversationId}`
+      if (window.location.pathname === targetPath && document.visibilityState === 'visible') {
+        return
+      }
+
+      const cachedDetail = queryClient.getQueryData<Conversation>([
+        'conversation',
+        message.conversationId,
+      ])
+      if (cachedDetail?.isHidden || cachedDetail?.isMuted) {
+        return
+      }
+
+      const summary = findConversationSummary(message.conversationId)
+      if (summary?.isHidden || summary?.isMuted) {
+        return
+      }
+
+      // Danh sách hội thoại không chứa hộp thoại đã ẩn; nếu không thấy trong cache thì luôn
+      // kiểm tra chi tiết để chặn tuyệt đối việc báo tin từ hộp thoại ẩn bằng PIN.
+      let detail = cachedDetail
+      const needsDetail = !summary || (summary.type === 'Group' && !detail)
+      if (needsDetail) {
+        try {
+          detail = await conversationsApi.get(message.conversationId)
+        } catch {
+          return
+        }
+      }
+
+      if (disposed || detail?.isHidden || detail?.isMuted) {
+        return
+      }
+
+      const isTabVisible = document.visibilityState === 'visible'
+      const isViewingSameChat = window.location.pathname === targetPath
+      if (isViewingSameChat && isTabVisible) {
+        return
+      }
+
+      const senderMember = detail?.members.find((member) => member.userId === message.senderId)
+      const senderName =
+        senderMember?.displayName ?? summary?.peer?.displayName ?? i18n.t('chat.alert_new_message')
+      const senderAvatarUrl = senderMember?.avatarUrl ?? summary?.peer?.avatarUrl ?? null
+      const isGroup = (detail?.type ?? summary?.type) === 'Group'
+      const groupTitle = isGroup ? (detail?.title ?? summary?.title ?? null) : null
+      const preview = formatIncomingPreview(message)
+
+      if (soundEnabled) {
+        playMessageAlertSound()
+      }
+
+      if (!isTabVisible && 'Notification' in window && Notification.permission === 'granted') {
+        try {
+          const title = groupTitle ? `${senderName} · ${groupTitle}` : senderName
+          const browserNotification = new Notification(title, {
+            body: preview,
+            tag: `comink-msg-${message.conversationId}`,
+          })
+          browserNotification.onclick = () => {
+            window.focus()
+            browserNotification.close()
+            navigateRef.current(targetPath)
+          }
+        } catch {
+          // Bỏ qua nếu môi trường không cho phép tạo browser Notification.
+        }
+      }
+
+      if (!isViewingSameChat) {
+        useMessageAlertStore.getState().pushAlert({
+          id: message.id,
+          conversationId: message.conversationId,
+          senderName,
+          senderAvatarUrl,
+          groupTitle,
+          preview,
+          createdAt: message.createdAt,
+        })
+      }
+    }
+
     connection.on(MESSAGE_CREATED_EVENT, (message: ChatMessage) => {
       // Hiện tin ngay trong khung chat đang mở (không phải tải lại trang), rồi đồng bộ lại
       // với dữ liệu chuẩn từ server.
@@ -130,6 +276,7 @@ export function useChatConnection(enabled: boolean): ChatConnectionState {
       if (message.attachments.length > 0) {
         queryClient.invalidateQueries({ queryKey: ['conversation-media', message.conversationId] })
       }
+      void notifyIncomingMessage(message)
     })
 
     // --- NC GĐ 7: trạng thái online ---

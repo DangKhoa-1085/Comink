@@ -177,4 +177,29 @@ void main() {
     expect(detail.members.first.isOwner, isTrue);
     expect(detail.members.last.isOwner, isFalse);
   });
+
+  test('ConversationSummary and ConversationDetail parse isHidden flag', () {
+    final hiddenSummary = ConversationSummary.fromJson({
+      'id': 'c-hidden',
+      'type': 'Direct',
+      'memberCount': 2,
+      'unreadCount': 1,
+      'isHidden': true,
+    });
+    final visibleDetail = ConversationDetail.fromJson({
+      'id': 'c-visible',
+      'type': 'Direct',
+      'members': const [],
+    });
+    final hiddenDetail = ConversationDetail.fromJson({
+      'id': 'c-hidden',
+      'type': 'Direct',
+      'members': const [],
+      'isHidden': true,
+    });
+
+    expect(hiddenSummary.isHidden, isTrue);
+    expect(visibleDetail.isHidden, isFalse);
+    expect(hiddenDetail.isHidden, isTrue);
+  });
 }

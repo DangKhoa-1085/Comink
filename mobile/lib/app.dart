@@ -18,6 +18,7 @@ import 'features/feed/data/feed_providers.dart';
 import 'features/friends/data/friends_providers.dart';
 import 'features/notifications/data/notification_providers.dart';
 import 'features/notifications/data/push_service.dart';
+import 'features/notifications/presentation/message_alert_overlay.dart';
 import 'features/profile/data/profile_providers.dart';
 import 'router/app_router.dart';
 
@@ -65,7 +66,9 @@ class CominkApp extends ConsumerWidget {
       localizationsDelegates: AppLocalizations.localizationsDelegates,
       routerConfig: router,
       builder: (context, child) => CallOverlay(
-        child: child ?? const SizedBox.shrink(),
+        child: MessageAlertOverlay(
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
     );
   }

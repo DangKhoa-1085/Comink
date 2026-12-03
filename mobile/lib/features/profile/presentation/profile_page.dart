@@ -7,6 +7,7 @@ import '../../../core/i18n/app_localizations.dart';
 import '../../../core/i18n/locale_controller.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/providers.dart';
+import '../../../core/notifications/message_alert_settings.dart';
 import '../../../core/theme/theme_controller.dart';
 import '../../../core/widgets/app_avatar.dart';
 import '../../../core/widgets/states.dart';
@@ -206,6 +207,7 @@ class _ProfileContentState extends ConsumerState<_ProfileContent> {
     final colors = Theme.of(context).colorScheme;
     final localeCode = ref.watch(localeControllerProvider).languageCode;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final messageAlertsEnabled = ref.watch(messageAlertSettingsProvider);
     final joinedDate = MaterialLocalizations.of(context).formatShortDate(profile.createdAt);
     final hasCover = profile.coverUrl != null && profile.coverUrl!.trim().isNotEmpty;
     final hasAvatar = profile.avatarUrl != null && profile.avatarUrl!.trim().isNotEmpty;
@@ -515,6 +517,19 @@ class _ProfileContentState extends ConsumerState<_ProfileContent> {
                 onChanged: (value) => ref
                     .read(themeControllerProvider.notifier)
                     .setMode(value ? ThemeMode.dark : ThemeMode.light),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                secondary: Icon(
+                  messageAlertsEnabled
+                      ? Icons.notifications_active_outlined
+                      : Icons.notifications_off_outlined,
+                ),
+                title: Text(l10n.t('profile_message_alerts')),
+                subtitle: Text(l10n.t('profile_message_alerts_desc')),
+                value: messageAlertsEnabled,
+                onChanged: (value) =>
+                    ref.read(messageAlertSettingsProvider.notifier).setEnabled(value),
               ),
             ],
           ),
