@@ -4,16 +4,49 @@ class Relationship {
     required this.friendship,
     required this.following,
     required this.followedBy,
+    this.isBlockedByMe = false,
+    this.isBlockingMe = false,
   });
 
   final String friendship;
   final bool following;
   final bool followedBy;
+  final bool isBlockedByMe;
+  final bool isBlockingMe;
 
   factory Relationship.fromJson(Map<String, dynamic> json) => Relationship(
         friendship: (json['friendship'] ?? 'None').toString(),
         following: json['following'] == true,
         followedBy: json['followedBy'] == true,
+        isBlockedByMe: json['isBlockedByMe'] == true,
+        isBlockingMe: json['isBlockingMe'] == true,
+      );
+}
+
+/// Người dùng nằm trong danh sách đã chặn của tôi (`GET /api/blocks`).
+class BlockedUser {
+  const BlockedUser({
+    required this.id,
+    required this.userName,
+    required this.displayName,
+    required this.blockedAt,
+    this.avatarUrl,
+  });
+
+  final String id;
+  final String userName;
+  final String displayName;
+  final String? avatarUrl;
+  final DateTime blockedAt;
+
+  factory BlockedUser.fromJson(Map<String, dynamic> json) => BlockedUser(
+        id: (json['id'] ?? '').toString(),
+        userName: (json['userName'] ?? '').toString(),
+        displayName: (json['displayName'] ?? '').toString(),
+        avatarUrl: UserSummary._nullable(json['avatarUrl']),
+        blockedAt:
+            DateTime.tryParse((json['blockedAt'] ?? '').toString())?.toLocal() ??
+                DateTime.now(),
       );
 }
 
