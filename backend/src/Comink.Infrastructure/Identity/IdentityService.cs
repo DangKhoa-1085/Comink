@@ -1,9 +1,11 @@
 // Cài đặt cổng IIdentityService trên nền ASP.NET Core Identity.
 // Tầng Application chỉ thấy dữ liệu trung lập (IdentityUserData), không thấy entity Identity.
+using System.Text;
 using Comink.Application.Identity.Abstractions;
 using Comink.Domain.Admin;
 using Comink.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -136,6 +138,183 @@ public class IdentityService : IIdentityService
             .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
 
         return user is null ? null : Map(user);
+    }
+
+    /// <inheritdoc />
+    public async Task<IdentityUserData?> FindByEmailAsync(string email, CancellationToken cancellationToken = default)
+    {
+        var normalized = _userManager.NormalizeEmail(email.Trim());
+        var user = await _db.Users
+            .AsNoTracking()
+            .Include(u => u.Profile)
+            .Include(u => u.Settings)
+            .FirstOrDefaultAsync(u => u.NormalizedEmail == normalized, cancellationToken);
+
+        return user is null ? null : Map(user);
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> GenerateEmailConfirmationTokenAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+        {
+            return null;
+        }
+
+        var token = await _userManager.GenerateEmailConfirmationTokenAsync(user);
+        return WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
+    }
+
+    /// <inheritdoc />
+    public async Task<IdentityOperationResult> ConfirmEmailAsync(
+        Guid userId,
+        string token,
+        CancellationToken cancellationToken = default)
+    {
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+        {
+            return IdentityOperationResult.Fail(IdentityFailure.InvalidToken);
+        }
+
+        if (user.EmailConfirmed)
+        {
+            return IdentityOperationResult.Ok();
+        }
+
+        string decodedToken;
+        try
+        {
+            decodedToken = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(token));
+        }
+        catch (FormatException)
+        {
+            return IdentityOperationResult.Fail(IdentityFailure.InvalidToken);
+        }
+
+        var result = await _userManager.ConfirmEmailAsync(user, decodedToken);
+        if (!result.Succeeded)
+        {
+            return IdentityOperationResult.Fail(IdentityFailure.InvalidToken);
+        }
+
+        user.UpdatedAt = _timeProvider.GetUtcNow();
+        await _db.SaveChangesAsync(cancellationToken);
+        return IdentityOperationResult.Ok();
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> GeneratePasswordResetTokenAsync(Guid userId, CancellationToken cancellationToken = default)
+    {
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+        {
+            return null;
+        }
+
+        var token = await _userManager.GeneratePasswordResetTokenAsync(user);
+        return WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
+    }
+
+    /// <inheritdoc />
+    public async Task<IdentityOperationResult> ResetPasswordAsync(
+        string email,
+        string token,
+        string newPassword,
+        CancellationToken cancellationToken = default)
+    {
+        var user = await _userManager.FindByEmailAsync(email.Trim());
+        if (user is null)
+        {
+            return IdentityOperationResult.Fail(IdentityFailure.InvalidToken);
+        }
+
+        string decodedToken;
+        try
+        {
+            decodedToken = Encoding.UTF8.GetString(WebEncoders.Base64UrlDecode(token));
+        }
+        catch (FormatException)
+        {
+            return IdentityOperationResult.Fail(IdentityFailure.InvalidToken);
+        }
+
+        var result = await _userManager.ResetPasswordAsync(user, decodedToken, newPassword);
+        if (!result.Succeeded)
+        {
+            var hasPasswordError = result.Errors.Any(e => e.Code.StartsWith("Password", StringComparison.Ordinal));
+            return IdentityOperationResult.Fail(
+                hasPasswordError ? IdentityFailure.PasswordPolicyViolation : IdentityFailure.InvalidToken);
+        }
+
+        await _userManager.UpdateSecurityStampAsync(user);
+        user.UpdatedAt = _timeProvider.GetUtcNow();
+        await _db.SaveChangesAsync(cancellationToken);
+        return IdentityOperationResult.Ok();
+    }
+
+    /// <inheritdoc />
+    public async Task<IdentityOperationResult> ChangePasswordAsync(
+        Guid userId,
+        string currentPassword,
+        string newPassword,
+        CancellationToken cancellationToken = default)
+    {
+        var user = await _userManager.FindByIdAsync(userId.ToString());
+        if (user is null)
+        {
+            return IdentityOperationResult.Fail(IdentityFailure.NotFound);
+        }
+
+        var result = await _userManager.ChangePasswordAsync(user, currentPassword, newPassword);
+        if (!result.Succeeded)
+        {
+            var codes = result.Errors.Select(e => e.Code).ToArray();
+            if (codes.Contains("PasswordMismatch"))
+            {
+                return IdentityOperationResult.Fail(IdentityFailure.InvalidCurrentPassword);
+            }
+
+            if (codes.Any(c => c.StartsWith("Password", StringComparison.Ordinal)))
+            {
+                return IdentityOperationResult.Fail(IdentityFailure.PasswordPolicyViolation);
+            }
+
+            return IdentityOperationResult.Fail(IdentityFailure.Other);
+        }
+
+        await _userManager.UpdateSecurityStampAsync(user);
+        user.UpdatedAt = _timeProvider.GetUtcNow();
+        await _db.SaveChangesAsync(cancellationToken);
+        return IdentityOperationResult.Ok();
+    }
+
+    /// <inheritdoc />
+    public async Task<IdentityOperationResult> UpdatePrivacySettingsAsync(
+        Guid userId,
+        PrivacySettingsUpdate update,
+        CancellationToken cancellationToken = default)
+    {
+        var settings = await _db.UserSettings
+            .FirstOrDefaultAsync(s => s.UserId == userId, cancellationToken);
+
+        if (settings is null)
+        {
+            return IdentityOperationResult.Fail(IdentityFailure.NotFound);
+        }
+
+        if (update.Language is not null) settings.Language = update.Language;
+        if (update.ProfileVisibility is not null) settings.ProfileVisibility = update.ProfileVisibility;
+        if (update.DefaultPostVisibility is not null) settings.DefaultPostVisibility = update.DefaultPostVisibility;
+        if (update.WhoCanMessage is not null) settings.WhoCanMessage = update.WhoCanMessage;
+        if (update.WhoCanCall is not null) settings.WhoCanCall = update.WhoCanCall;
+        if (update.ShowOnlineStatus.HasValue) settings.ShowOnlineStatus = update.ShowOnlineStatus.Value;
+        if (update.ShowReadReceipts.HasValue) settings.ShowReadReceipts = update.ShowReadReceipts.Value;
+
+        settings.UpdatedAt = _timeProvider.GetUtcNow();
+        await _db.SaveChangesAsync(cancellationToken);
+        return IdentityOperationResult.Ok();
     }
 
     /// <inheritdoc />
@@ -349,7 +528,14 @@ public class IdentityService : IIdentityService
             user.AccountStatus,
             user.LockedReason,
             user.LockedAt,
-            user.CreatedAt);
+            user.CreatedAt,
+            user.EmailConfirmed,
+            user.Settings?.ProfileVisibility ?? "Everyone",
+            user.Settings?.DefaultPostVisibility ?? "Friends",
+            user.Settings?.WhoCanMessage ?? "Friends",
+            user.Settings?.WhoCanCall ?? "Friends",
+            user.Settings?.ShowOnlineStatus ?? true,
+            user.Settings?.ShowReadReceipts ?? true);
 
     /// <summary>Ánh xạ lỗi của Identity sang mã lỗi trung lập của Application.</summary>
     private static IdentityOperationResult MapIdentityErrors(IdentityResult result)

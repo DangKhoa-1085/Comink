@@ -138,6 +138,7 @@ public class UserDirectoryService : IUserDirectoryService
         var user = await _db.Users
             .AsNoTracking()
             .Include(u => u.Profile)
+            .Include(u => u.Settings)
             .FirstOrDefaultAsync(
                 u => u.Id == targetUserId && u.AccountStatus == ActiveAccountStatus,
                 cancellationToken);
@@ -197,7 +198,29 @@ public class UserDirectoryService : IUserDirectoryService
             [targetUserId],
             cancellationToken);
 
+        var relationship = relationships[targetUserId];
         var profile = user.Profile;
+        var restrictByPrivacy = currentUserId != targetUserId
+            && string.Equals(user.Settings?.ProfileVisibility, "Friends", StringComparison.Ordinal)
+            && !string.Equals(relationship.Friendship, FriendshipRelation.Friends, StringComparison.Ordinal);
+
+        if (restrictByPrivacy)
+        {
+            return OperationResult<PublicProfileDto>.Success(new PublicProfileDto(
+                user.Id,
+                user.UserName ?? string.Empty,
+                profile?.DisplayName ?? string.Empty,
+                Bio: null,
+                profile?.AvatarUrl,
+                CoverUrl: null,
+                Location: null,
+                profile?.FollowerCount ?? 0,
+                profile?.FollowingCount ?? 0,
+                profile?.FriendCount ?? 0,
+                user.CreatedAt,
+                relationship,
+                IsPrivateRestricted: true));
+        }
 
         return OperationResult<PublicProfileDto>.Success(new PublicProfileDto(
             user.Id,
@@ -211,6 +234,6 @@ public class UserDirectoryService : IUserDirectoryService
             profile?.FollowingCount ?? 0,
             profile?.FriendCount ?? 0,
             user.CreatedAt,
-            relationships[targetUserId]));
+            relationship));
     }
 }

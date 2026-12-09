@@ -17,7 +17,14 @@ public record MyProfileDto(
     int FriendCount,
     string Language,
     IReadOnlyList<string> Roles,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    bool EmailConfirmed = false,
+    string ProfileVisibility = "Everyone",
+    string DefaultPostVisibility = "Friends",
+    string WhoCanMessage = "Friends",
+    string WhoCanCall = "Friends",
+    bool ShowOnlineStatus = true,
+    bool ShowReadReceipts = true);
 
 /// <summary>Yêu cầu sửa hồ sơ; trường nào bỏ trống thì giữ nguyên.</summary>
 public record UpdateProfileRequest(
@@ -28,5 +35,12 @@ public record UpdateProfileRequest(
     string? AvatarUrl = null,
     string? CoverUrl = null);
 
-/// <summary>Yêu cầu sửa cài đặt; Giai đoạn 1 chỉ có ngôn ngữ giao diện.</summary>
-public record UpdateSettingsRequest(string? Language);
+/// <summary>Yêu cầu sửa cài đặt giao diện và quyền riêng tư.</summary>
+public record UpdateSettingsRequest(
+    string? Language = null,
+    string? ProfileVisibility = null,
+    string? DefaultPostVisibility = null,
+    string? WhoCanMessage = null,
+    string? WhoCanCall = null,
+    bool? ShowOnlineStatus = null,
+    bool? ShowReadReceipts = null);

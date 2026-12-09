@@ -48,7 +48,11 @@ public class JwtTokenService : ITokenService
     public int AccessTokenLifetimeMinutes => _options.AccessTokenExpiryMinutes;
 
     /// <inheritdoc />
-    public AccessTokenResult CreateAccessToken(Guid userId, string userName, IEnumerable<string> roles)
+    public AccessTokenResult CreateAccessToken(
+        Guid userId,
+        string userName,
+        IEnumerable<string> roles,
+        Guid? sessionFamilyId = null)
     {
         var now = _timeProvider.GetUtcNow();
         var expiresAt = now.AddMinutes(_options.AccessTokenExpiryMinutes);
@@ -60,6 +64,10 @@ public class JwtTokenService : ITokenService
             new(ClaimTypes.NameIdentifier, userId.ToString()),
             new(ClaimTypes.Name, userName)
         };
+        if (sessionFamilyId is not null)
+        {
+            claims.Add(new Claim("sid", sessionFamilyId.Value.ToString()));
+        }
         claims.AddRange(roles.Select(role => new Claim(ClaimTypes.Role, role)));
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_options.Secret));
@@ -190,6 +198,80 @@ public class JwtTokenService : ITokenService
         var now = _timeProvider.GetUtcNow();
         var tokens = await _db.RefreshTokens
             .Where(t => t.UserId == userId && t.RevokedAt == null)
+            .ToListAsync(cancellationToken);
+
+        foreach (var token in tokens)
+        {
+            token.RevokedAt = now;
+        }
+
+        if (tokens.Count > 0)
+        {
+            await _db.SaveChangesAsync(cancellationToken);
+        }
+
+        return tokens.Count;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<UserSessionData>> ListActiveSessionsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var activeTokens = await _db.RefreshTokens
+            .AsNoTracking()
+            .Where(t => t.UserId == userId && t.RevokedAt == null && t.ExpiresAt > now)
+            .ToListAsync(cancellationToken);
+
+        return activeTokens
+            .GroupBy(t => t.FamilyId)
+            .Select(group => group.OrderByDescending(t => t.CreatedAt).First())
+            .OrderByDescending(t => t.CreatedAt)
+            .Select(t => new UserSessionData(
+                t.FamilyId,
+                t.DeviceName,
+                t.IpAddress,
+                t.UserAgent,
+                t.CreatedAt,
+                t.ExpiresAt))
+            .ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> RevokeSessionFamilyAsync(
+        Guid userId,
+        Guid familyId,
+        CancellationToken cancellationToken = default)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var tokens = await _db.RefreshTokens
+            .Where(t => t.UserId == userId && t.FamilyId == familyId && t.RevokedAt == null)
+            .ToListAsync(cancellationToken);
+
+        if (tokens.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var token in tokens)
+        {
+            token.RevokedAt = now;
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public async Task<int> RevokeOtherSessionsAsync(
+        Guid userId,
+        Guid keepFamilyId,
+        CancellationToken cancellationToken = default)
+    {
+        var now = _timeProvider.GetUtcNow();
+        var tokens = await _db.RefreshTokens
+            .Where(t => t.UserId == userId && t.FamilyId != keepFamilyId && t.RevokedAt == null)
             .ToListAsync(cancellationToken);
 
         foreach (var token in tokens)

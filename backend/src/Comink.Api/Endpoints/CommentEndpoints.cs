@@ -18,6 +18,7 @@ public static class CommentEndpoints
             .RequireAuthorization("Authenticated");
 
         postComments.MapPost("/", CreateAsync)
+            .RequireRateLimiting(RateLimitingExtensions.SocialWritePolicy)
             .WithName("CreateComment")
             .Produces<CommentDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)

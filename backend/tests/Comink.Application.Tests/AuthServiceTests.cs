@@ -1,8 +1,10 @@
 // Test nghiệp vụ xác thực: đăng ký, đăng nhập, phân quyền và xoay vòng refresh token.
 // Đây là phần nghiệp vụ lõi được yêu cầu kiểm thử ở AGENTS.md mục 10.
 using Comink.Application.Common;
+using Comink.Application.Common.Interfaces;
 using Comink.Application.Identity;
 using Comink.Application.Identity.Dtos;
+using Comink.Application.Identity.Validators;
 using Comink.Application.Tests.Fakes;
 
 namespace Comink.Application.Tests;
@@ -272,5 +274,178 @@ public class AuthServiceTests
         // Token đã thu hồi thì không dùng để làm mới được nữa.
         var result = await _sut.RefreshAsync(new RefreshTokenRequest(refreshToken), Context());
         Assert.False(result.Succeeded);
+    }
+
+    // ---------------------------------------------------------------
+    // Đợt 1: Xác nhận mật khẩu, Xác minh email, Đặt lại/Đổi mật khẩu, Phiên
+    // ---------------------------------------------------------------
+
+    private sealed class RecordingEmailSender : IEmailSender
+    {
+        public List<EmailMessage> Sent { get; } = [];
+
+        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
+        {
+            Sent.Add(message);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class InMemoryCooldownSpamService : ISpamProtectionService
+    {
+        private readonly HashSet<string> _keys = [];
+
+        public Task<bool> IsDuplicateSpamAsync(Guid userId, string scope, string? content, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
+
+        public Task<bool> TryAcquireCooldownAsync(string key, TimeSpan cooldown, CancellationToken cancellationToken = default) =>
+            Task.FromResult(_keys.Add(key));
+    }
+
+    [Fact]
+    public async Task RegisterValidator_Kiem_tra_xac_nhan_mat_khau()
+    {
+        var validator = new RegisterRequestValidator();
+
+        var mismatch = await validator.ValidateAsync(
+            new RegisterRequest("khoa.nguyen", "khoa@example.com", ValidPassword, "Nguyễn Khoa", "Khac@123"));
+        Assert.False(mismatch.IsValid);
+
+        var matched = await validator.ValidateAsync(
+            new RegisterRequest("khoa.nguyen", "khoa@example.com", ValidPassword, "Nguyễn Khoa", ValidPassword));
+        Assert.True(matched.IsValid);
+
+        // Client cũ chưa gửi ConfirmPassword vẫn hợp lệ (tương thích ngược).
+        var omitted = await validator.ValidateAsync(
+            new RegisterRequest("khoa.nguyen", "khoa@example.com", ValidPassword, "Nguyễn Khoa"));
+        Assert.True(omitted.IsValid);
+    }
+
+    [Fact]
+    public async Task Register_va_VerifyEmail_va_RequireConfirmedEmail()
+    {
+        var emailSender = new RecordingEmailSender();
+        var strictSut = new AuthService(
+            _identity,
+            _tokens,
+            emailSender,
+            new AuthSecurityOptions { RequireConfirmedEmail = true, FrontendBaseUrl = "https://comink.app" },
+            new InMemoryCooldownSpamService());
+
+        var reg = await strictSut.RegisterAsync(
+            new RegisterRequest("an.nguyen", "an@example.com", ValidPassword, "An", ValidPassword),
+            Context());
+
+        // Chế độ siết chặt: đăng ký xong gửi mail nhưng chưa cho login tới khi xác minh.
+        Assert.False(reg.Succeeded);
+        Assert.Equal(ErrorCodes.AuthEmailNotConfirmed, reg.ErrorCode);
+        Assert.Single(emailSender.Sent);
+
+        var user = await _identity.FindByEmailAsync("an@example.com");
+        Assert.NotNull(user);
+        Assert.False(user!.EmailConfirmed);
+
+        var verified = await strictSut.VerifyEmailAsync(new VerifyEmailRequest(user.Id, $"verify-{user.Id}"));
+        Assert.True(verified.Succeeded);
+
+        var loginAfter = await strictSut.LoginAsync(new LoginRequest("an@example.com", ValidPassword, null), Context());
+        Assert.True(loginAfter.Succeeded);
+        Assert.True(loginAfter.Value!.User.EmailConfirmed);
+    }
+
+    [Fact]
+    public async Task ResendVerification_chan_khi_chua_het_cooldown_hoac_da_xac_minh()
+    {
+        var emailSender = new RecordingEmailSender();
+        var cooldown = new InMemoryCooldownSpamService();
+        var sut = new AuthService(_identity, _tokens, emailSender, new AuthSecurityOptions(), cooldown);
+        var user = _identity.AddUser("minh.tran", "minh@example.com", ValidPassword);
+
+        var first = await sut.ResendVerificationEmailAsync(user.Id);
+        Assert.True(first.Succeeded);
+        Assert.Single(emailSender.Sent);
+
+        // Lần thứ 2 ngay lập tức → AUTH_RESEND_COOLDOWN
+        var second = await sut.ResendVerificationEmailAsync(user.Id);
+        Assert.False(second.Succeeded);
+        Assert.Equal(ErrorCodes.AuthResendCooldown, second.ErrorCode);
+
+        // Sau khi xác minh → AUTH_EMAIL_ALREADY_CONFIRMED
+        await sut.VerifyEmailAsync(new VerifyEmailRequest(user.Id, $"verify-{user.Id}"));
+        var afterVerify = await sut.ResendVerificationEmailAsync(user.Id);
+        Assert.False(afterVerify.Succeeded);
+        Assert.Equal(ErrorCodes.AuthEmailAlreadyConfirmed, afterVerify.ErrorCode);
+    }
+
+    [Fact]
+    public async Task ForgotPassword_va_ResetPassword_thu_hoi_toan_bo_phien()
+    {
+        var emailSender = new RecordingEmailSender();
+        var sut = new AuthService(_identity, _tokens, emailSender, new AuthSecurityOptions());
+        var user = _identity.AddUser("lan.le", "lan@example.com", ValidPassword);
+
+        var login = await sut.LoginAsync(new LoginRequest("lan@example.com", ValidPassword, null), Context());
+        Assert.True(login.Succeeded);
+
+        // Email không tồn tại vẫn trả thành công để không lộ thông tin tài khoản.
+        var unknown = await sut.ForgotPasswordAsync(new ForgotPasswordRequest("nobody@example.com"));
+        Assert.True(unknown.Succeeded);
+        Assert.Empty(emailSender.Sent);
+
+        var forgot = await sut.ForgotPasswordAsync(new ForgotPasswordRequest("lan@example.com"));
+        Assert.True(forgot.Succeeded);
+        Assert.Single(emailSender.Sent);
+
+        const string newPassword = "MatKhauMoi@456";
+        var reset = await sut.ResetPasswordAsync(new ResetPasswordRequest("lan@example.com", $"reset-{user.Id}", newPassword));
+        Assert.True(reset.Succeeded);
+
+        // Refresh token cũ phải bị thu hồi; mật khẩu mới đăng nhập được.
+        var refreshAfter = await sut.RefreshAsync(new RefreshTokenRequest(login.Value!.RefreshToken), Context());
+        Assert.False(refreshAfter.Succeeded);
+
+        var loginWithNew = await sut.LoginAsync(new LoginRequest("lan@example.com", newPassword, null), Context());
+        Assert.True(loginWithNew.Succeeded);
+    }
+
+    [Fact]
+    public async Task ChangePassword_va_quan_ly_phien_dang_nhap()
+    {
+        var user = _identity.AddUser("hoa.pham", "hoa@example.com", ValidPassword);
+
+        var s1 = await _sut.LoginAsync(new LoginRequest("hoa@example.com", ValidPassword, "Chrome"), Context());
+        var s2 = await _sut.LoginAsync(new LoginRequest("hoa@example.com", ValidPassword, "Android"), Context());
+        Assert.True(s1.Succeeded && s2.Succeeded);
+
+        var sessionsBefore = await _sut.ListSessionsAsync(user.Id, null);
+        Assert.True(sessionsBefore.Succeeded);
+        Assert.Equal(2, sessionsBefore.Value!.Count);
+
+        var currentFamilyId = sessionsBefore.Value.First().SessionId;
+
+        // Sai mật khẩu hiện tại → AUTH_INVALID_CURRENT_PASSWORD
+        var wrongCurrent = await _sut.ChangePasswordAsync(
+            user.Id,
+            new ChangePasswordRequest("SaiMatKhau@1", "MatKhauMoi@789"),
+            currentFamilyId);
+        Assert.False(wrongCurrent.Succeeded);
+        Assert.Equal(ErrorCodes.AuthInvalidCurrentPassword, wrongCurrent.ErrorCode);
+
+        // Đổi mật khẩu thành công kèm thu hồi phiên khác → chỉ còn đúng 1 phiên hiện tại.
+        var changed = await _sut.ChangePasswordAsync(
+            user.Id,
+            new ChangePasswordRequest(ValidPassword, "MatKhauMoi@789", RevokeOtherSessions: true),
+            currentFamilyId);
+        Assert.True(changed.Succeeded);
+
+        var sessionsAfter = await _sut.ListSessionsAsync(user.Id, currentFamilyId);
+        Assert.Single(sessionsAfter.Value!);
+        Assert.True(sessionsAfter.Value![0].IsCurrent);
+
+        // Thu hồi chính phiên còn lại
+        var revoked = await _sut.RevokeSessionAsync(user.Id, currentFamilyId);
+        Assert.True(revoked.Succeeded);
+        var sessionsEmpty = await _sut.ListSessionsAsync(user.Id, currentFamilyId);
+        Assert.Empty(sessionsEmpty.Value!);
     }
 }

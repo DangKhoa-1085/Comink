@@ -68,6 +68,7 @@ public static class MessagingEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         conversations.MapPost("/{id:guid}/messages", SendMessageAsync)
+            .RequireRateLimiting(RateLimitingExtensions.MessagingSendPolicy)
             .WithName("SendMessage")
             .Produces<MessageDto>(StatusCodes.Status201Created)
             .Produces<MessageDto>(StatusCodes.Status200OK)

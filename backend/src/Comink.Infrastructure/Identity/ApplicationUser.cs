@@ -75,10 +75,10 @@ public class UserSettings
 
     public string Language { get; set; } = "vi";
 
-    // Các cài đặt quyền riêng tư [NC] — có sẵn trong schema nhưng chưa dùng
+    // Các cài đặt quyền riêng tư [NC]
     public string ProfileVisibility { get; set; } = "Everyone";
     public string DefaultPostVisibility { get; set; } = "Friends";
-    public string WhoCanMessage { get; set; } = "Everyone";
+    public string WhoCanMessage { get; set; } = "Friends";
     public string WhoCanCall { get; set; } = "Friends";
     public bool ShowOnlineStatus { get; set; } = true;
     public bool ShowReadReceipts { get; set; } = true;

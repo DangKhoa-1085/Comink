@@ -22,7 +22,24 @@ public record IdentityUserData(
     string AccountStatus,
     string? LockedReason,
     DateTimeOffset? LockedAt,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    bool EmailConfirmed = false,
+    string ProfileVisibility = "Everyone",
+    string DefaultPostVisibility = "Friends",
+    string WhoCanMessage = "Friends",
+    string WhoCanCall = "Friends",
+    bool ShowOnlineStatus = true,
+    bool ShowReadReceipts = true);
+
+/// <summary>Dữ liệu cập nhật cài đặt giao diện và quyền riêng tư.</summary>
+public record PrivacySettingsUpdate(
+    string? Language = null,
+    string? ProfileVisibility = null,
+    string? DefaultPostVisibility = null,
+    string? WhoCanMessage = null,
+    string? WhoCanCall = null,
+    bool? ShowOnlineStatus = null,
+    bool? ShowReadReceipts = null);
 
 /// <summary>Kết quả thực hiện một thao tác ở kho tài khoản.</summary>
 public enum IdentityFailure
@@ -40,6 +57,15 @@ public enum IdentityFailure
 
     /// <summary>Dữ liệu người dùng không hợp lệ (email sai định dạng...).</summary>
     InvalidUserData,
+
+    /// <summary>Token không hợp lệ hoặc đã hết hạn.</summary>
+    InvalidToken,
+
+    /// <summary>Mật khẩu hiện tại không đúng.</summary>
+    InvalidCurrentPassword,
+
+    /// <summary>Email đã được xác minh trước đó.</summary>
+    EmailAlreadyConfirmed,
 
     /// <summary>Không tìm thấy người dùng.</summary>
     NotFound,
@@ -74,6 +100,9 @@ public interface IIdentityService
     /// <summary>Lấy dữ liệu người dùng theo id (kèm hồ sơ và cài đặt).</summary>
     Task<IdentityUserData?> GetByIdAsync(Guid userId, CancellationToken cancellationToken = default);
 
+    /// <summary>Tìm người dùng theo email (không phân biệt hoa thường).</summary>
+    Task<IdentityUserData?> FindByEmailAsync(string email, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Kiểm tra mật khẩu và trả về id người dùng.
     /// Không tiết lộ tài khoản có tồn tại hay không: mọi trường hợp sai đều trả về null.
@@ -85,6 +114,32 @@ public interface IIdentityService
 
     /// <summary>Lấy danh sách role của người dùng.</summary>
     Task<IReadOnlyList<string>> GetRolesAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>Sinh token xác minh email (đã mã hóa Base64Url an toàn qua URL).</summary>
+    Task<string?> GenerateEmailConfirmationTokenAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>Xác minh email bằng token.</summary>
+    Task<IdentityOperationResult> ConfirmEmailAsync(
+        Guid userId,
+        string token,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Sinh token đặt lại mật khẩu (đã mã hóa Base64Url an toàn qua URL).</summary>
+    Task<string?> GeneratePasswordResetTokenAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>Đặt lại mật khẩu mới bằng token đặt lại mật khẩu.</summary>
+    Task<IdentityOperationResult> ResetPasswordAsync(
+        string email,
+        string token,
+        string newPassword,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Đổi mật khẩu cho người dùng đang đăng nhập.</summary>
+    Task<IdentityOperationResult> ChangePasswordAsync(
+        Guid userId,
+        string currentPassword,
+        string newPassword,
+        CancellationToken cancellationToken = default);
 
     /// <summary>Cập nhật hồ sơ; trường nào null thì giữ nguyên.</summary>
     Task<IdentityOperationResult> UpdateProfileAsync(
@@ -101,6 +156,12 @@ public interface IIdentityService
     Task<IdentityOperationResult> UpdateLanguageAsync(
         Guid userId,
         string language,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Cập nhật cài đặt ngôn ngữ và quyền riêng tư; trường nào null thì giữ nguyên.</summary>
+    Task<IdentityOperationResult> UpdatePrivacySettingsAsync(
+        Guid userId,
+        PrivacySettingsUpdate update,
         CancellationToken cancellationToken = default);
 
     /// <summary>

@@ -84,3 +84,42 @@ body {
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
 }
+
+/* Hiệu ứng sóng âm và vòng kết nối cộng đồng trên trang giới thiệu */
+@keyframes comink-wave {
+  0%, 100% {
+    transform: scaleY(0.35);
+    opacity: 0.7;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes comink-orbit {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.04);
+    opacity: 0.9;
+  }
+}
+
+.animate-comink-wave {
+  transform-origin: bottom;
+  animation: comink-wave 1.15s ease-in-out infinite;
+}
+
+.animate-comink-orbit {
+  animation: comink-orbit 4.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-comink-wave,
+  .animate-comink-orbit {
+    animation: none;
+  }
+}

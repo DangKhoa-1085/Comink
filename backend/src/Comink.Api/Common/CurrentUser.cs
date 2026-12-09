@@ -23,6 +23,13 @@ public static class CurrentUser
         return Guid.TryParse(raw, out var id) ? id : null;
     }
 
+    /// <summary>Lấy id họ phiên (<c>sid</c>) gắn trong access token hiện tại (null nếu token cũ chưa có).</summary>
+    public static Guid? GetSessionFamilyId(ClaimsPrincipal? principal)
+    {
+        var raw = principal?.FindFirstValue("sid");
+        return Guid.TryParse(raw, out var id) ? id : null;
+    }
+
     /// <summary>Địa chỉ IP của client (dùng để lưu vào refresh token).</summary>
     public static string? GetIpAddress(HttpContext? context) => context?.Connection.RemoteIpAddress?.ToString();
 

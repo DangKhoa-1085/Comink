@@ -1,6 +1,7 @@
 // Nghiệp vụ tin nhắn: gửi (idempotent), đọc lịch sử theo con trỏ, phản hồi, chỉnh sửa,
 // thu hồi và thả cảm xúc (docs/05_api_contract.md mục 8.5–8.6, 8.12–8.15).
 using Comink.Application.Common;
+using Comink.Application.Common.Interfaces;
 using Comink.Application.Messaging.Abstractions;
 using Comink.Application.Messaging.Dtos;
 using Comink.Application.Notifications.Abstractions;
@@ -23,19 +24,22 @@ public class MessageService : IMessageService
     private readonly INotificationService? _notifications;
     private readonly IServiceScopeFactory? _scopeFactory;
     private readonly ILogger<MessageService>? _logger;
+    private readonly ISpamProtectionService? _spamProtection;
 
     public MessageService(
         ApplicationDbContext db,
         IChatNotifier notifier,
         INotificationService? notifications = null,
         IServiceScopeFactory? scopeFactory = null,
-        ILogger<MessageService>? logger = null)
+        ILogger<MessageService>? logger = null,
+        ISpamProtectionService? spamProtection = null)
     {
         _db = db;
         _notifier = notifier;
         _notifications = notifications;
         _scopeFactory = scopeFactory;
         _logger = logger;
+        _spamProtection = spamProtection;
     }
 
     /// <inheritdoc />
@@ -89,6 +93,12 @@ public class MessageService : IMessageService
         if (!MessageRules.IsContentLengthValid(request.Content))
         {
             return OperationResult<MessageSendResult>.Failure(ErrorCodes.ValidationFailed);
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Content) && _spamProtection is not null &&
+            await _spamProtection.IsDuplicateSpamAsync(currentUserId, "msg", request.Content, cancellationToken))
+        {
+            return OperationResult<MessageSendResult>.Failure(ErrorCodes.SpamDetected);
         }
 
         // 3) Tin được phản hồi phải thuộc ĐÚNG hội thoại này và còn hiệu lực (nạp sẵn Sender/Profile để dựng DTO).

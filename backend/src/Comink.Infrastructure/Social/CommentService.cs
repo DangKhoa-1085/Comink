@@ -1,5 +1,6 @@
 // Nghiệp vụ bình luận — chỉ một cấp trả lời (docs/05_api_contract.md mục 7.5).
 using Comink.Application.Common;
+using Comink.Application.Common.Interfaces;
 using Comink.Application.Social.Abstractions;
 using Comink.Application.Social.Dtos;
 using Comink.Domain.Social;
@@ -13,10 +14,12 @@ namespace Comink.Infrastructure.Social;
 public class CommentService : ICommentService
 {
     private readonly ApplicationDbContext _db;
+    private readonly ISpamProtectionService? _spamProtection;
 
-    public CommentService(ApplicationDbContext db)
+    public CommentService(ApplicationDbContext db, ISpamProtectionService? spamProtection = null)
     {
         _db = db;
+        _spamProtection = spamProtection;
     }
 
     /// <inheritdoc />
@@ -30,6 +33,12 @@ public class CommentService : ICommentService
         if (post is null)
         {
             return OperationResult<CommentDto>.Failure(ErrorCodes.PostNotFound);
+        }
+
+        if (_spamProtection is not null &&
+            await _spamProtection.IsDuplicateSpamAsync(currentUserId, "comment", request.Content, cancellationToken))
+        {
+            return OperationResult<CommentDto>.Failure(ErrorCodes.SpamDetected);
         }
 
         Comment? parent = null;

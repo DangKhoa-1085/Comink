@@ -1,5 +1,6 @@
 // Nghiệp vụ bài viết và bảng tin (docs/05_api_contract.md mục 7.4).
 using Comink.Application.Common;
+using Comink.Application.Common.Interfaces;
 using Comink.Application.Social.Abstractions;
 using Comink.Application.Social.Dtos;
 using Comink.Domain.Enums;
@@ -15,10 +16,12 @@ namespace Comink.Infrastructure.Social;
 public class PostService : IPostService
 {
     private readonly ApplicationDbContext _db;
+    private readonly ISpamProtectionService? _spamProtection;
 
-    public PostService(ApplicationDbContext db)
+    public PostService(ApplicationDbContext db, ISpamProtectionService? spamProtection = null)
     {
         _db = db;
+        _spamProtection = spamProtection;
     }
 
     /// <inheritdoc />
@@ -63,6 +66,12 @@ public class PostService : IPostService
         if (content is null && mediaIds.Count == 0 && sharedPostId is null)
         {
             return OperationResult<PostDto>.Failure(ErrorCodes.PostContentRequired);
+        }
+
+        if (content is not null && _spamProtection is not null &&
+            await _spamProtection.IsDuplicateSpamAsync(currentUserId, "post", content, cancellationToken))
+        {
+            return OperationResult<PostDto>.Failure(ErrorCodes.SpamDetected);
         }
 
         if (mediaIds.Count > 0)
@@ -309,6 +318,20 @@ public class PostService : IPostService
         var pageSize = SocialPaging.Normalize(limit);
         var decoded = CursorCodec.TryDecode(cursor);
         var areFriends = await SocialLookup.AreFriendsAsync(_db, currentUserId, targetUserId, cancellationToken);
+
+        if (!isSelf && !areFriends)
+        {
+            var profileVisibility = await _db.UserSettings
+                .AsNoTracking()
+                .Where(s => s.UserId == targetUserId)
+                .Select(s => s.ProfileVisibility)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (string.Equals(profileVisibility, "Friends", StringComparison.Ordinal))
+            {
+                return OperationResult<PagedList<PostDto>>.Success(new PagedList<PostDto>([], null, false));
+            }
+        }
 
         var query = _db.Posts
             .AsNoTracking()

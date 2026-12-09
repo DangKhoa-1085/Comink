@@ -17,6 +17,7 @@ public static class PostEndpoints
             .RequireAuthorization("Authenticated");
 
         posts.MapPost("/", CreateAsync)
+            .RequireRateLimiting(RateLimitingExtensions.SocialWritePolicy)
             .WithName("CreatePost")
             .Produces<PostDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest);

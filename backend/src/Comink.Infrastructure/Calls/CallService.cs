@@ -79,6 +79,34 @@ public class CallService : ICallService
             return OperationResult<CallDto>.Failure(ErrorCodes.MessagingUserBlocked);
         }
 
+        // Kiểm tra cài đặt ai được gọi ở cuộc trò chuyện 1-1.
+        var conversationType = await _db.Conversations
+            .AsNoTracking()
+            .Where(c => c.Id == conversationId)
+            .Select(c => (ConversationType?)c.Type)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (conversationType == ConversationType.Direct && memberIds.Count == 2)
+        {
+            var peerId = memberIds.First(id => id != currentUserId);
+            var whoCanCall = await _db.UserSettings
+                .AsNoTracking()
+                .Where(s => s.UserId == peerId)
+                .Select(s => s.WhoCanCall)
+                .FirstOrDefaultAsync(cancellationToken) ?? "Friends";
+
+            if (string.Equals(whoCanCall, "Nobody", StringComparison.Ordinal))
+            {
+                return OperationResult<CallDto>.Failure(ErrorCodes.PrivacyCallRestricted);
+            }
+
+            if (!string.Equals(whoCanCall, "Everyone", StringComparison.Ordinal) &&
+                !await SocialLookup.AreFriendsAsync(_db, currentUserId, peerId, cancellationToken))
+            {
+                return OperationResult<CallDto>.Failure(ErrorCodes.PrivacyCallRestricted);
+            }
+        }
+
         // Mỗi hội thoại chỉ một cuộc gọi đang diễn ra (chống rò rỉ room).
         var hasActiveCall = await _db.Calls
             .AsNoTracking()

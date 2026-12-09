@@ -24,8 +24,12 @@ public class FakeTokenService : ITokenService
     public IReadOnlyCollection<string> RevokedTokens =>
         _tokens.Where(kv => kv.Value.Revoked).Select(kv => kv.Key).ToArray();
 
-    public AccessTokenResult CreateAccessToken(Guid userId, string userName, IEnumerable<string> roles) =>
-        new($"access-token-{userId}-{++_counter}", Now.AddMinutes(AccessTokenLifetimeMinutes));
+    public AccessTokenResult CreateAccessToken(
+        Guid userId,
+        string userName,
+        IEnumerable<string> roles,
+        Guid? sessionFamilyId = null) =>
+        new($"access-token-{userId}-{sessionFamilyId}-{++_counter}", Now.AddMinutes(AccessTokenLifetimeMinutes));
 
     public Task<RefreshTokenResult> IssueRefreshTokenAsync(
         Guid userId,
@@ -94,6 +98,64 @@ public class FakeTokenService : ITokenService
     {
         var keys = _tokens
             .Where(kv => kv.Value.UserId == userId && !kv.Value.Revoked)
+            .Select(kv => kv.Key)
+            .ToArray();
+
+        foreach (var key in keys)
+        {
+            _tokens[key] = _tokens[key] with { Revoked = true };
+        }
+
+        return Task.FromResult(keys.Length);
+    }
+
+    public Task<IReadOnlyList<UserSessionData>> ListActiveSessionsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default)
+    {
+        var sessions = _tokens.Values
+            .Where(t => t.UserId == userId && !t.Revoked && t.ExpiresAt > Now)
+            .GroupBy(t => t.FamilyId)
+            .Select(g =>
+            {
+                var first = g.First();
+                return new UserSessionData(first.FamilyId, "Fake device", "127.0.0.1", "xUnit", Now, first.ExpiresAt);
+            })
+            .ToList();
+
+        return Task.FromResult<IReadOnlyList<UserSessionData>>(sessions);
+    }
+
+    public Task<bool> RevokeSessionFamilyAsync(
+        Guid userId,
+        Guid familyId,
+        CancellationToken cancellationToken = default)
+    {
+        var keys = _tokens
+            .Where(kv => kv.Value.UserId == userId && kv.Value.FamilyId == familyId && !kv.Value.Revoked)
+            .Select(kv => kv.Key)
+            .ToArray();
+
+        if (keys.Length == 0)
+        {
+            return Task.FromResult(false);
+        }
+
+        foreach (var key in keys)
+        {
+            _tokens[key] = _tokens[key] with { Revoked = true };
+        }
+
+        return Task.FromResult(true);
+    }
+
+    public Task<int> RevokeOtherSessionsAsync(
+        Guid userId,
+        Guid keepFamilyId,
+        CancellationToken cancellationToken = default)
+    {
+        var keys = _tokens
+            .Where(kv => kv.Value.UserId == userId && kv.Value.FamilyId != keepFamilyId && !kv.Value.Revoked)
             .Select(kv => kv.Key)
             .ToArray();
 

@@ -83,6 +83,7 @@ Ràng buộc (kiểm tra ở backend bằng FluentValidation):
 | `userName` | 3–32 ký tự; chỉ `a–z A–Z 0–9 . _ - @` |
 | `email` | hợp lệ, tối đa 256 ký tự |
 | `password` | ≥ 8 ký tự, có chữ hoa, chữ thường, số và ký tự đặc biệt (khớp cấu hình Identity) |
+| `confirmPassword` | Tùy chọn ở API (nhưng Web UI bắt buộc nhập lại); nếu gửi lên thì phải khớp `password` |
 | `displayName` | 1–64 ký tự |
 
 Phản hồi `201 Created`: `AuthResponse` (xem 2.5).
@@ -142,12 +143,26 @@ Phản hồi `204 No Content`. Thu hồi đúng refresh token đó. Gọi lại 
     "userName": "khoa.nguyen",
     "email": "khoa@example.com",
     "displayName": "Nguyễn Khoa",
-    "roles": ["User"]
+    "roles": ["User"],
+    "emailConfirmed": false
   }
 }
 ```
 
-> Client lưu `refreshToken` ở nơi an toàn (mobile: `flutter_secure_storage`). Access token ngắn hạn (mặc định 15 phút).
+> Client lưu `refreshToken` ở nơi an toàn (mobile: `flutter_secure_storage`). Access token ngắn hạn (mặc định 15 phút), kèm claim `sid` là `familyId` của phiên hiện tại.
+
+### 2.6. Xác minh Email, Đặt lại / Đổi mật khẩu & Quản lý Phiên (Đợt 1 — Bảo mật NC)
+
+| Method | Đường dẫn | Xác thực | Mục đích |
+|---|---|---|---|
+| `POST` | `/api/auth/verify-email` | Ẩn danh | Body `{ userId, token }` → `204` (`AUTH_INVALID_TOKEN` 400 nếu sai/hết hạn) |
+| `POST` | `/api/auth/resend-verification` | Bearer | Gửi lại mail xác minh (cooldown 60s → `429 AUTH_RESEND_COOLDOWN`) |
+| `POST` | `/api/auth/forgot-password` | Ẩn danh | Body `{ email }` → luôn trả `204` (không lộ email tồn tại) |
+| `POST` | `/api/auth/reset-password` | Ẩn danh | Body `{ email, token, newPassword }` → `204`, thu hồi toàn bộ refresh token cũ |
+| `POST` | `/api/auth/change-password` | Bearer | Body `{ currentPassword, newPassword, revokeOtherSessions }` → `204` |
+| `GET` | `/api/auth/sessions` | Bearer | Danh sách `UserSessionDto[]` đang hoạt động (có cờ `isCurrent`) |
+| `DELETE` | `/api/auth/sessions/{familyId}` | Bearer | Thu hồi một phiên đăng nhập theo `familyId` → `204` |
+| `POST` | `/api/auth/sessions/revoke-others` | Bearer | Thu hồi toàn bộ phiên khác → `{ "revokedCount": n }` |
 
 ---
 
@@ -173,7 +188,14 @@ Cần xác thực. Phản hồi `200 OK`:
   "friendCount": 0,
   "language": "vi",
   "roles": ["User"],
-  "createdAt": "2026-10-15T10:00:00Z"
+  "createdAt": "2026-10-15T10:00:00Z",
+  "emailConfirmed": true,
+  "profileVisibility": "Everyone",
+  "defaultPostVisibility": "Friends",
+  "whoCanMessage": "Friends",
+  "whoCanCall": "Friends",
+  "showOnlineStatus": true,
+  "showReadReceipts": true
 }
 ```
 
@@ -189,13 +211,23 @@ Ràng buộc: `displayName` 1–64; `bio` ≤ 300; `location` ≤ 100; `dateOfBi
 
 Phản hồi `200 OK`: cùng cấu trúc `GET /api/users/me`.
 
-### `PATCH /api/users/me/settings` — sửa cài đặt (chỉ `language` ở GĐ 1)
+### `PATCH /api/users/me/settings` — sửa cài đặt & quyền riêng tư
+
+Chỉ gửi các trường muốn cập nhật:
 
 ```json
-{ "language": "en" }
+{
+  "language": "en",
+  "profileVisibility": "Friends",
+  "defaultPostVisibility": "Public",
+  "whoCanMessage": "Friends",
+  "whoCanCall": "Nobody",
+  "showOnlineStatus": false,
+  "showReadReceipts": false
+}
 ```
 
-Ràng buộc: `language` ∈ {`vi`, `en`}. Phản hồi `200 OK`: như `GET /api/users/me`.
+Ràng buộc: `language` ∈ {`vi`, `en`}; `profileVisibility` ∈ {`Everyone`, `Friends`}; `defaultPostVisibility` ∈ {`Public`, `Friends`, `OnlyMe`}; `whoCanMessage` / `whoCanCall` ∈ {`Everyone`, `Friends`, `Nobody`}. Phản hồi `200 OK`: như `GET /api/users/me`.
 
 ---
 
@@ -287,6 +319,16 @@ Không cần body.
 | `NOT_FOUND` | 404 | Không tìm thấy tài nguyên |
 | `USER_NOT_FOUND` | 404 | Không tìm thấy người dùng *(GĐ 5 — khóa/mở khóa tài khoản)* |
 | `ADMIN_CANNOT_LOCK_SELF` | 400 | Admin không được tự khóa tài khoản của chính mình *(GĐ 5)* |
+| `AUTH_EMAIL_NOT_CONFIRMED` | 403 | Tài khoản chưa xác minh email (khi bật `Auth__RequireConfirmedEmail=true`) |
+| `AUTH_INVALID_TOKEN` | 400 | Token xác minh email hoặc đặt lại mật khẩu không hợp lệ / đã hết hạn |
+| `AUTH_EMAIL_ALREADY_CONFIRMED` | 400 | Email đã được xác minh trước đó |
+| `AUTH_RESEND_COOLDOWN` | 429 | Gửi lại email xác minh quá nhanh (đang trong cooldown) |
+| `AUTH_INVALID_CURRENT_PASSWORD` | 400 | Mật khẩu hiện tại không đúng khi đổi mật khẩu |
+| `AUTH_SESSION_NOT_FOUND` | 404 | Không tìm thấy phiên đăng nhập cần thu hồi |
+| `PRIVACY_MESSAGE_RESTRICTED` | 403 | Người nhận cài đặt không cho phép mở cuộc trò chuyện mới |
+| `PRIVACY_CALL_RESTRICTED` | 403 | Người nhận cài đặt giới hạn ai được gọi 1–1 |
+| `RATE_LIMIT_EXCEEDED` | 429 | Vượt quá giới hạn tần suất request (`Retry-After` đi kèm) |
+| `SPAM_DETECTED` | 429 | Gửi lặp cùng một nội dung liên tiếp trong thời gian ngắn |
 | `INTERNAL_ERROR` | 500 | Lỗi không mong đợi |
 
 Mã lỗi là **hằng số tiếng Anh** ở backend; web/app dịch sang `vi`/`en`.

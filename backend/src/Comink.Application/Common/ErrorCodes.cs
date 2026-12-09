@@ -14,13 +14,25 @@ public static class ErrorCodes
     public const string NotFound = "NOT_FOUND";
     public const string InternalError = "INTERNAL_ERROR";
 
-    // --- Xác thực ---
+    // --- Xác thực & Bảo mật ---
     public const string AuthInvalidCredentials = "AUTH_INVALID_CREDENTIALS";
     public const string AuthAccountLocked = "AUTH_ACCOUNT_LOCKED";
     public const string AuthRefreshTokenInvalid = "AUTH_REFRESH_TOKEN_INVALID";
     public const string AuthRefreshTokenReused = "AUTH_REFRESH_TOKEN_REUSED";
     public const string AuthEmailAlreadyExists = "AUTH_EMAIL_ALREADY_EXISTS";
     public const string AuthUserNameAlreadyExists = "AUTH_USERNAME_ALREADY_EXISTS";
+    public const string AuthEmailNotConfirmed = "AUTH_EMAIL_NOT_CONFIRMED";
+    public const string AuthInvalidToken = "AUTH_INVALID_TOKEN";
+    public const string AuthEmailAlreadyConfirmed = "AUTH_EMAIL_ALREADY_CONFIRMED";
+    public const string AuthResendCooldown = "AUTH_RESEND_COOLDOWN";
+    public const string AuthInvalidCurrentPassword = "AUTH_INVALID_CURRENT_PASSWORD";
+    public const string AuthSessionNotFound = "AUTH_SESSION_NOT_FOUND";
+
+    // --- Quyền riêng tư & Chống lạm dụng ---
+    public const string PrivacyMessageRestricted = "PRIVACY_MESSAGE_RESTRICTED";
+    public const string PrivacyCallRestricted = "PRIVACY_CALL_RESTRICTED";
+    public const string RateLimitExceeded = "RATE_LIMIT_EXCEEDED";
+    public const string SpamDetected = "SPAM_DETECTED";
 
     // --- Mạng xã hội: bạn bè và theo dõi (Giai đoạn 2) ---
     public const string SocialCannotFriendSelf = "SOCIAL_CANNOT_FRIEND_SELF";
