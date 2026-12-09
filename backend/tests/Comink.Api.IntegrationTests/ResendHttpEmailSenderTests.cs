@@ -127,6 +127,30 @@ public class ResendHttpEmailSenderTests
     }
 
     [Fact]
+    public async Task SendAsync_NormalizesRecipientEmailToLowercase()
+    {
+        var handler = new RecordingHttpHandler((_, _) => new HttpResponseMessage(HttpStatusCode.OK));
+        using var httpClient = new HttpClient(handler);
+        var sender = new ResendHttpEmailSender(
+            new StubHttpClientFactory(httpClient),
+            Options.Create(new EmailOptions
+            {
+                ResendApiKey = "re_test_12345",
+                From = "onboarding@resend.dev",
+                FromName = "Comink"
+            }),
+            NullLogger<ResendHttpEmailSender>.Instance);
+
+        await sender.SendAsync(new EmailMessage(
+            "  Tu0978156545@Gmail.COM  ",
+            "Comink — Đặt lại mật khẩu",
+            "<p>Test</p>"));
+
+        using var doc = JsonDocument.Parse(handler.RequestBodies[0]!);
+        Assert.Equal("tu0978156545@gmail.com", doc.RootElement.GetProperty("to")[0].GetString());
+    }
+
+    [Fact]
     public void EmailOptions_UseResendHttp_DetectsDirectKeyAndLegacySmtpFallback()
     {
         var direct = new EmailOptions { ResendApiKey = "re_abc" };

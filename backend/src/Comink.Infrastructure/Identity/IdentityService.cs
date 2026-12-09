@@ -47,7 +47,7 @@ public class IdentityService : IIdentityService
         {
             Id = Guid.CreateVersion7(),
             UserName = userName,
-            Email = email,
+            Email = email.Trim().ToLowerInvariant(),
             EmailConfirmed = false, // xác minh email là mục [NC] — Giai đoạn 7
             AccountStatus = "Active",
             CreatedAt = now,

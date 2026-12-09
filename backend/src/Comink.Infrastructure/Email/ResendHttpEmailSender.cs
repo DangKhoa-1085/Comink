@@ -32,12 +32,16 @@ public class ResendHttpEmailSender : IEmailSender
 
     public async Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
     {
+        // Chuẩn hóa địa chỉ người nhận về chữ thường vì chế độ test của Resend (onboarding@resend.dev)
+        // so khớp phân biệt chữ hoa/thường và từ chối 403 nếu khác chữ hoa so với email tài khoản Resend.
+        var normalizedTo = message.To.Trim().ToLowerInvariant();
+
         var apiKey = _options.EffectiveResendApiKey;
         if (string.IsNullOrWhiteSpace(apiKey))
         {
             _logger.LogWarning(
                 "Chưa cấu hình Email:ResendApiKey — bỏ qua gửi email tới {Recipient} ({Subject})",
-                message.To,
+                normalizedTo,
                 message.Subject);
             return;
         }
@@ -49,7 +53,7 @@ public class ResendHttpEmailSender : IEmailSender
         var fromHeader = FormatFromAddress(_options.From, _options.FromName);
         var payload = new ResendEmailRequest(
             fromHeader,
-            [message.To],
+            [normalizedTo],
             message.Subject,
             message.HtmlBody,
             string.IsNullOrWhiteSpace(message.PlainTextBody) ? null : message.PlainTextBody);
@@ -68,7 +72,7 @@ public class ResendHttpEmailSender : IEmailSender
                 "Resend API trả lỗi {StatusCode} khi gửi '{Subject}' tới {Recipient}: {ErrorBody}",
                 (int)response.StatusCode,
                 message.Subject,
-                message.To,
+                normalizedTo,
                 snippet);
             throw new HttpRequestException(
                 $"Resend email request failed with status code {(int)response.StatusCode}.",
@@ -76,7 +80,7 @@ public class ResendHttpEmailSender : IEmailSender
                 statusCode: response.StatusCode);
         }
 
-        _logger.LogInformation("Đã gửi email qua Resend API '{Subject}' tới {Recipient}", message.Subject, message.To);
+        _logger.LogInformation("Đã gửi email qua Resend API '{Subject}' tới {Recipient}", message.Subject, normalizedTo);
     }
 
     internal static string FormatFromAddress(string from, string? fromName)
