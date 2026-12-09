@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useQueryClient } from '@tanstack/react-query'
 import { Film, ImagePlus, Loader2, Play, Send, X } from 'lucide-react'
 import { mediaApi } from '../../api/media'
 import { postsApi } from '../../api/posts'
-import type { MediaResourceType, Visibility } from '../../api/types'
+import type { MediaResourceType, MyProfile, Visibility } from '../../api/types'
 import { ApiError } from '../../lib/http'
 import { translateErrorCode } from '../../lib/errorMessages'
 import {
@@ -36,10 +37,14 @@ interface UploadedPostMedia {
  */
 export function PostComposer({ onPosted }: { onPosted: () => void }) {
   const { t } = useTranslation()
+  const queryClient = useQueryClient()
   const user = useAuthStore((state) => state.user)
+  const cachedProfile = user ? queryClient.getQueryData<MyProfile>(['profile', 'me', user.id]) : undefined
+  const defaultVisibility: Visibility = cachedProfile?.defaultPostVisibility ?? 'Friends'
 
   const [content, setContent] = useState('')
-  const [visibility, setVisibility] = useState<Visibility>('Friends')
+  const [selectedVisibility, setSelectedVisibility] = useState<Visibility | null>(null)
+  const visibility = selectedVisibility ?? defaultVisibility
   const [mediaItems, setMediaItems] = useState<UploadedPostMedia[]>([])
   const [uploading, setUploading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -129,7 +134,7 @@ export function PostComposer({ onPosted }: { onPosted: () => void }) {
       })
       setContent('')
       setMediaItems([])
-      setVisibility('Friends')
+      setSelectedVisibility(null)
       toast.success(t('social.posted'))
       onPosted()
     } catch (error) {
@@ -240,7 +245,7 @@ export function PostComposer({ onPosted }: { onPosted: () => void }) {
 
             <select
               value={visibility}
-              onChange={(event) => setVisibility(event.target.value as Visibility)}
+              onChange={(event) => setSelectedVisibility(event.target.value as Visibility)}
               className="h-8 rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-semibold text-slate-700 outline-none focus:border-sky-400 dark:border-slate-700 dark:bg-[#1A2234] dark:text-slate-200"
               aria-label={t('social.visibility')}
             >

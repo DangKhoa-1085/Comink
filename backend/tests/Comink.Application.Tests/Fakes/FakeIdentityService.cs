@@ -94,6 +94,93 @@ public class FakeIdentityService : IIdentityService
         return Task.FromResult(IdentityOperationResult.Ok());
     }
 
+    public Task<IdentityUserData?> FindByEmailAsync(string email, CancellationToken cancellationToken = default)
+    {
+        var match = _users.Values.FirstOrDefault(u => string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase));
+        return Task.FromResult<IdentityUserData?>(match.Data);
+    }
+
+    public Task<string?> GenerateEmailConfirmationTokenAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_users.ContainsKey(userId) ? $"verify-{userId}" : null);
+
+    public Task<IdentityOperationResult> ConfirmEmailAsync(
+        Guid userId,
+        string token,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_users.TryGetValue(userId, out var user) || token != $"verify-{userId}")
+        {
+            return Task.FromResult(IdentityOperationResult.Fail(IdentityFailure.InvalidToken));
+        }
+
+        _users[userId] = (user.UserName, user.Email, user.Password, user.Data with { EmailConfirmed = true });
+        return Task.FromResult(IdentityOperationResult.Ok());
+    }
+
+    public Task<string?> GeneratePasswordResetTokenAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        Task.FromResult(_users.ContainsKey(userId) ? $"reset-{userId}" : null);
+
+    public Task<IdentityOperationResult> ResetPasswordAsync(
+        string email,
+        string token,
+        string newPassword,
+        CancellationToken cancellationToken = default)
+    {
+        var match = _users.FirstOrDefault(u => string.Equals(u.Value.Email, email, StringComparison.OrdinalIgnoreCase));
+        if (match.Value.Data is null || token != $"reset-{match.Key}")
+        {
+            return Task.FromResult(IdentityOperationResult.Fail(IdentityFailure.InvalidToken));
+        }
+
+        _users[match.Key] = (match.Value.UserName, match.Value.Email, newPassword, match.Value.Data);
+        return Task.FromResult(IdentityOperationResult.Ok());
+    }
+
+    public Task<IdentityOperationResult> ChangePasswordAsync(
+        Guid userId,
+        string currentPassword,
+        string newPassword,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_users.TryGetValue(userId, out var user))
+        {
+            return Task.FromResult(IdentityOperationResult.Fail(IdentityFailure.NotFound));
+        }
+
+        if (user.Password != currentPassword)
+        {
+            return Task.FromResult(IdentityOperationResult.Fail(IdentityFailure.InvalidCurrentPassword));
+        }
+
+        _users[userId] = (user.UserName, user.Email, newPassword, user.Data);
+        return Task.FromResult(IdentityOperationResult.Ok());
+    }
+
+    public Task<IdentityOperationResult> UpdatePrivacySettingsAsync(
+        Guid userId,
+        PrivacySettingsUpdate update,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_users.TryGetValue(userId, out var user))
+        {
+            return Task.FromResult(IdentityOperationResult.Fail(IdentityFailure.NotFound));
+        }
+
+        var updated = user.Data with
+        {
+            Language = update.Language ?? user.Data.Language,
+            ProfileVisibility = update.ProfileVisibility ?? user.Data.ProfileVisibility,
+            DefaultPostVisibility = update.DefaultPostVisibility ?? user.Data.DefaultPostVisibility,
+            WhoCanMessage = update.WhoCanMessage ?? user.Data.WhoCanMessage,
+            WhoCanCall = update.WhoCanCall ?? user.Data.WhoCanCall,
+            ShowOnlineStatus = update.ShowOnlineStatus ?? user.Data.ShowOnlineStatus,
+            ShowReadReceipts = update.ShowReadReceipts ?? user.Data.ShowReadReceipts
+        };
+
+        _users[userId] = (user.UserName, user.Email, user.Password, updated);
+        return Task.FromResult(IdentityOperationResult.Ok());
+    }
+
     public Task<IdentityUserData?> GetByIdAsync(Guid userId, CancellationToken cancellationToken = default) =>
         Task.FromResult(_users.TryGetValue(userId, out var user) ? user.Data : null);
 

@@ -34,6 +34,20 @@ public class AlbumService : IAlbumService
 
         var isFriend = !isOwner && await SocialLookup.AreFriendsAsync(_db, viewerId, targetUserId, cancellationToken);
 
+        if (!isOwner && !isFriend)
+        {
+            var profileVisibility = await _db.UserSettings
+                .AsNoTracking()
+                .Where(s => s.UserId == targetUserId)
+                .Select(s => s.ProfileVisibility)
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (string.Equals(profileVisibility, "Friends", StringComparison.Ordinal))
+            {
+                return OperationResult<IReadOnlyList<AlbumSummaryDto>>.Success([]);
+            }
+        }
+
         var query = _db.Albums
             .AsNoTracking()
             .Where(a => a.OwnerId == targetUserId);

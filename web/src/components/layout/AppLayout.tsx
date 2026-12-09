@@ -1,8 +1,13 @@
+import { useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { Home, MessageSquare, Search, ShieldCheck, User, Users } from 'lucide-react'
+import { Home, MailWarning, MessageSquare, Search, ShieldCheck, User, Users, X } from 'lucide-react'
+import { authApi } from '../../api/auth'
 import { conversationsApi } from '../../api/conversations'
+import { ApiError } from '../../lib/http'
+import { translateErrorCode } from '../../lib/errorMessages'
+import { toast } from '../../stores/toastStore'
 import { AppHeader } from './AppHeader'
 import { ApkDownloadBanner } from './ApkDownloadBanner'
 import { SettingsMenu } from './SettingsMenu'
@@ -37,13 +42,36 @@ export function AppLayout() {
 
   if (!user) {
     return (
-      <div className="min-h-screen bg-[#F7F8FC] text-slate-900 transition-colors dark:bg-[#0B0F1A] dark:text-slate-100">
+      <div className="min-h-screen overflow-x-clip bg-[#F7F8FC] text-slate-900 transition-colors dark:bg-[#0B0F1A] dark:text-slate-100">
         <AppHeader />
         <main className="mx-auto max-w-6xl px-4 py-8">
           <Outlet />
         </main>
-        <footer className="border-t border-slate-200/80 py-6 text-center text-xs text-slate-500 dark:border-slate-800">
-          <p>Comink &bull; Đồ án chuyên ngành công nghệ phần mềm &bull; 2026</p>
+        <footer className="border-t border-slate-200/80 py-8 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
+          <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 sm:flex-row">
+            <div className="flex flex-col items-center gap-1.5 sm:items-start">
+              <CominkLogo size="sm" showWordmark />
+              <p>{t('landing.footer_tagline')}</p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-5 font-medium">
+              <Link
+                to="/login"
+                className="transition-colors hover:text-sky-600 dark:hover:text-sky-400"
+              >
+                {t('nav.login')}
+              </Link>
+              <Link
+                to="/register"
+                className="transition-colors hover:text-sky-600 dark:hover:text-sky-400"
+              >
+                {t('nav.register')}
+              </Link>
+              <span className="text-slate-400 dark:text-slate-500">
+                {t('landing.footer_copyright')}
+              </span>
+            </div>
+          </div>
         </footer>
         <ToastContainer />
         <ImageLightbox />
@@ -94,6 +122,21 @@ function AuthenticatedShell({
   const isAdmin = user.roles.includes('Admin')
   const isMessagesRoute = location.pathname.startsWith('/messages')
   const isFeedActive = location.pathname === '/' || location.pathname === '/feed'
+  const [dismissVerifyBanner, setDismissVerifyBanner] = useState(false)
+  const [resendingVerify, setResendingVerify] = useState(false)
+
+  const handleResendVerify = async () => {
+    setResendingVerify(true)
+    try {
+      await authApi.resendVerification()
+      toast.success(t('auth.resend_verification_success'))
+    } catch (err) {
+      const code = err instanceof ApiError ? err.code : 'INTERNAL_ERROR'
+      toast.error(translateErrorCode(t, code))
+    } finally {
+      setResendingVerify(false)
+    }
+  }
 
   // Dùng chung cache `['conversations']` với MessagesPage để badge tin chưa đọc cập nhật real-time.
   const conversationsBadgeQuery = useInfiniteQuery({
@@ -294,6 +337,33 @@ function AuthenticatedShell({
             className="shrink-0 border-b border-amber-300 bg-amber-100 px-4 py-2 text-center text-xs font-medium text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200"
           >
             {t('chat.connection_lost')}
+          </div>
+        )}
+
+        {!isMessagesRoute && user.emailConfirmed === false && !dismissVerifyBanner && (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-sky-200/80 bg-sky-50 px-4 py-2 text-xs text-sky-900 dark:border-sky-900/70 dark:bg-sky-950/50 dark:text-sky-100">
+            <div className="flex items-center gap-2">
+              <MailWarning className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+              <span>{t('auth.verify_banner_text')}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={resendingVerify}
+                onClick={() => void handleResendVerify()}
+                className="rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white transition hover:bg-sky-700 disabled:opacity-60"
+              >
+                {resendingVerify ? t('common.loading') : t('auth.resend_verification_btn')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setDismissVerifyBanner(true)}
+                aria-label={t('common.close')}
+                className="rounded-lg p-1 text-sky-700 hover:bg-sky-100 dark:text-sky-300 dark:hover:bg-sky-900/60"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
         )}
 

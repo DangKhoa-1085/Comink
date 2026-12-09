@@ -1,5 +1,6 @@
 // Hub SignalR của chat. Nghiệp vụ nằm ở tầng Application/Infrastructure; hub chỉ lo
 // xác thực, group và tín hiệu nhẹ (docs/02_tech_stack_decisions.md mục 1.4, 5.3).
+using Comink.Application.Identity.Abstractions;
 using Comink.Application.Messaging;
 using Comink.Application.Messaging.Abstractions;
 using Comink.Application.Messaging.Dtos;
@@ -23,6 +24,7 @@ public class ChatHub : Hub
     private readonly IChatNotifier _notifier;
     private readonly ITypingThrottle _typingThrottle;
     private readonly ILogger<ChatHub> _logger;
+    private readonly IIdentityService? _identityService;
 
     public ChatHub(
         IConversationService conversations,
@@ -30,7 +32,8 @@ public class ChatHub : Hub
         IPresenceService presence,
         IChatNotifier notifier,
         ITypingThrottle typingThrottle,
-        ILogger<ChatHub> logger)
+        ILogger<ChatHub> logger,
+        IIdentityService? identityService = null)
     {
         _conversations = conversations;
         _connections = connections;
@@ -38,6 +41,7 @@ public class ChatHub : Hub
         _notifier = notifier;
         _typingThrottle = typingThrottle;
         _logger = logger;
+        _identityService = identityService;
     }
 
     /// <summary>
@@ -70,13 +74,18 @@ public class ChatHub : Hub
                 userGuid,
                 conversationIds.Count);
 
-            // Kết nối ĐẦU TIÊN → vừa online; báo cho những người cùng hội thoại.
+            // Kết nối ĐẦU TIÊN → vừa online; báo cho những người cùng hội thoại (nếu bật ShowOnlineStatus).
             // Presence lỗi (Redis) không được làm hỏng việc kết nối hub.
             try
             {
                 if (await _presence.ConnectAsync(userGuid, Context.ConnectionId))
                 {
-                    await BroadcastPresenceAsync(userGuid, isOnline: true, lastSeenAt: null);
+                    var showOnline = _identityService is null ||
+                                     (await _identityService.GetByIdAsync(userGuid))?.ShowOnlineStatus != false;
+                    if (showOnline)
+                    {
+                        await BroadcastPresenceAsync(userGuid, isOnline: true, lastSeenAt: null);
+                    }
                 }
             }
             catch (Exception exception)

@@ -12,10 +12,12 @@ using Comink.Application.Notifications.Abstractions;
 using Comink.Application.Social;
 using Comink.Application.Social.Abstractions;
 using Comink.Domain.Admin;
+using Comink.Infrastructure.Email;
 using Comink.Infrastructure.Identity;
 using Comink.Infrastructure.Media;
 using Comink.Infrastructure.Notifications;
 using Comink.Infrastructure.Persistence;
+using Comink.Infrastructure.Security;
 using Comink.Infrastructure.Social;
 using Microsoft.Extensions.Options;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -176,6 +178,32 @@ public static class DependencyInjection
             .AddPolicy("Authenticated", policy => policy.RequireAuthenticatedUser());
 
         // --- Cổng và dịch vụ nghiệp vụ ---
+        var authOptions = configuration.GetSection(AuthSecurityOptions.SectionName).Get<AuthSecurityOptions>()
+            ?? new AuthSecurityOptions();
+        if (string.IsNullOrWhiteSpace(configuration[$"{AuthSecurityOptions.SectionName}:FrontendBaseUrl"]))
+        {
+            var frontendUrlRaw = configuration["FrontendUrl"] ?? "http://localhost:5173";
+            var firstOrigin = frontendUrlRaw.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .FirstOrDefault();
+            if (!string.IsNullOrWhiteSpace(firstOrigin))
+            {
+                authOptions.FrontendBaseUrl = firstOrigin;
+            }
+        }
+        services.AddSingleton(authOptions);
+        services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
+        services.AddHttpClient(ResendHttpEmailSender.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
+        services.AddScoped<IEmailSender>(sp =>
+        {
+            var emailOptions = sp.GetRequiredService<IOptions<EmailOptions>>().Value;
+            return emailOptions.UseResendHttp
+                ? ActivatorUtilities.CreateInstance<ResendHttpEmailSender>(sp)
+                : ActivatorUtilities.CreateInstance<SmtpEmailSender>(sp);
+        });
+
         services.AddScoped<IIdentityService, IdentityService>();
         services.AddScoped<ITokenService, JwtTokenService>();
         services.AddScoped<AuthService>();
@@ -233,6 +261,9 @@ public static class DependencyInjection
 
         // Presence (NC Giai đoạn 7): singleton vì chỉ giữ kết nối Redis + clock, không giữ state theo request.
         services.AddSingleton<IPresenceService, Messaging.RedisPresenceService>();
+
+        // Chống spam nội dung trùng lặp và cooldown thao tác nhạy cảm trên Redis.
+        services.AddSingleton<ISpamProtectionService, RedisSpamProtectionService>();
 
         return services;
     }

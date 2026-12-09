@@ -50,7 +50,8 @@ public record PublicProfileDto(
     int FollowingCount,
     int FriendCount,
     DateTimeOffset CreatedAt,
-    RelationshipDto Relationship);
+    RelationshipDto Relationship,
+    bool IsPrivateRestricted = false);
 
 /// <summary>Một dòng quan hệ bạn bè (lời mời hoặc đã là bạn).</summary>
 public record FriendshipDto(

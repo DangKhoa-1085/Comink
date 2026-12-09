@@ -7,10 +7,14 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/network/providers.dart';
 import '../../../core/widgets/app_avatar.dart';
 import '../../../core/widgets/states.dart';
+import '../../chats/data/chat_providers.dart';
+import '../../feed/data/feed_providers.dart';
+import '../../locket/data/locket_providers.dart';
+import '../../profile/data/public_profile_providers.dart';
 import '../data/friends_providers.dart';
 import '../domain/friends_models.dart';
 
-enum _FriendsTab { requests, friends }
+enum _FriendsTab { requests, friends, blocked }
 
 /// Tab Bạn bè: tìm kiếm người dùng, lời mời kết bạn và danh sách bạn bè.
 class FriendsPage extends ConsumerStatefulWidget {
@@ -50,8 +54,31 @@ class _FriendsPageState extends ConsumerState<FriendsPage> {
   void _invalidateLists() {
     ref.invalidate(friendsProvider);
     ref.invalidate(incomingFriendRequestsProvider);
+    ref.invalidate(blockedUsersProvider);
     if (_query.isNotEmpty) {
       ref.invalidate(userSearchProvider(_query));
+    }
+  }
+
+  Future<void> _unblockUser(BlockedUser user) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(apiClientProvider).delete('/api/blocks/${user.id}');
+      _invalidateLists();
+      ref.invalidate(publicProfileProvider(user.id));
+      ref.invalidate(conversationsProvider);
+      ref.invalidate(feedProvider);
+      ref.invalidate(locketsProvider);
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text(l10n.t('block_unblocked_success'))),
+        );
+      }
+    } on ApiException catch (error) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.error(error.code))));
+      }
     }
   }
 
@@ -73,8 +100,10 @@ class _FriendsPageState extends ConsumerState<FriendsPage> {
     final colors = Theme.of(context).colorScheme;
     final friends = ref.watch(friendsProvider);
     final incoming = ref.watch(incomingFriendRequestsProvider);
+    final blocked = ref.watch(blockedUsersProvider);
     final requestCount = incoming.asData?.value.length ?? 0;
     final friendCount = friends.asData?.value.length ?? 0;
+    final blockedCount = blocked.asData?.value.length ?? 0;
 
     return Scaffold(
       body: RefreshIndicator(
@@ -82,6 +111,7 @@ class _FriendsPageState extends ConsumerState<FriendsPage> {
           _invalidateLists();
           await ref.read(friendsProvider.future);
           await ref.read(incomingFriendRequestsProvider.future);
+          await ref.read(blockedUsersProvider.future);
           if (_query.isNotEmpty) {
             await ref.read(userSearchProvider(_query).future);
           }
@@ -145,10 +175,42 @@ class _FriendsPageState extends ConsumerState<FriendsPage> {
                     onSelected: (_) => setState(() => _tab = _FriendsTab.requests),
                     label: Text('${l10n.t('friends_requests_title')} ($requestCount)'),
                   ),
+                  ChoiceChip(
+                    selected: _tab == _FriendsTab.blocked,
+                    onSelected: (_) => setState(() => _tab = _FriendsTab.blocked),
+                    label: Text('${l10n.t('friends_blocked_tab')} ($blockedCount)'),
+                  ),
                 ],
               ),
               const SizedBox(height: 12),
-              if (_tab == _FriendsTab.requests)
+              if (_tab == _FriendsTab.blocked)
+                blocked.when(
+                  data: (items) => items.isEmpty
+                      ? EmptyState(
+                          message: l10n.t('friends_blocked_empty'),
+                          icon: Icons.block_outlined,
+                        )
+                      : Column(
+                          children: items
+                              .map(
+                                (user) => _BlockedUserTile(
+                                  user: user,
+                                  onUnblock: () => _unblockUser(user),
+                                ),
+                              )
+                              .toList(growable: false),
+                        ),
+                  loading: () => const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                  error: (error, _) => ErrorState(
+                    message: l10n.error(error is ApiException ? error.code : 'INTERNAL_ERROR'),
+                    retryLabel: l10n.t('common_retry'),
+                    onRetry: () => ref.invalidate(blockedUsersProvider),
+                  ),
+                )
+              else if (_tab == _FriendsTab.requests)
                 incoming.when(
                   data: (items) => items.isEmpty
                       ? EmptyState(
@@ -509,6 +571,37 @@ class _SearchResultTile extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BlockedUserTile extends StatelessWidget {
+  const _BlockedUserTile({
+    required this.user,
+    required this.onUnblock,
+  });
+
+  final BlockedUser user;
+  final VoidCallback onUnblock;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ListTile(
+        onTap: () => context.push('/users/${user.id}'),
+        leading: AppAvatar(name: user.displayName, url: user.avatarUrl),
+        title: Text(
+          user.displayName,
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text('@${user.userName}'),
+        trailing: OutlinedButton(
+          onPressed: onUnblock,
+          child: Text(l10n.t('block_unblock')),
         ),
       ),
     );

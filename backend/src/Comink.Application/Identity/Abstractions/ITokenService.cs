@@ -11,6 +11,15 @@ public record AccessTokenResult(string Token, DateTimeOffset ExpiresAt);
 /// </summary>
 public record RefreshTokenResult(string Token, DateTimeOffset ExpiresAt, Guid FamilyId);
 
+/// <summary>Thông tin một phiên đăng nhập còn hiệu lực trong kho token.</summary>
+public record UserSessionData(
+    Guid FamilyId,
+    string? DeviceName,
+    string? IpAddress,
+    string? UserAgent,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset ExpiresAt);
+
 /// <summary>
 /// Kết quả xoay vòng refresh token.
 /// </summary>
@@ -40,8 +49,12 @@ public interface ITokenService
     /// <summary>Thời hạn của access token tính bằng phút (dùng để thông báo cho client).</summary>
     int AccessTokenLifetimeMinutes { get; }
 
-    /// <summary>Sinh access token cho người dùng.</summary>
-    AccessTokenResult CreateAccessToken(Guid userId, string userName, IEnumerable<string> roles);
+    /// <summary>Sinh access token cho người dùng (kèm <paramref name="sessionFamilyId"/> nếu có).</summary>
+    AccessTokenResult CreateAccessToken(
+        Guid userId,
+        string userName,
+        IEnumerable<string> roles,
+        Guid? sessionFamilyId = null);
 
     /// <summary>
     /// Phát refresh token mới cho một phiên đăng nhập.
@@ -71,8 +84,25 @@ public interface ITokenService
 
     /// <summary>
     /// Thu hồi **toàn bộ** refresh token còn hiệu lực của một người dùng — dùng khi tài khoản
-    /// bị khóa để mọi phiên đăng nhập mất hiệu lực ngay (Giai đoạn 5, quyết định D1).
+    /// bị khóa hoặc đặt lại mật khẩu để mọi phiên đăng nhập mất hiệu lực ngay.
     /// Trả về số token vừa bị thu hồi.
     /// </summary>
     Task<int> RevokeAllForUserAsync(Guid userId, CancellationToken cancellationToken = default);
+
+    /// <summary>Liệt kê các phiên đăng nhập còn hiệu lực của người dùng (gom theo <c>FamilyId</c>).</summary>
+    Task<IReadOnlyList<UserSessionData>> ListActiveSessionsAsync(
+        Guid userId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Thu hồi một phiên đăng nhập theo <paramref name="familyId"/>; trả false nếu không tìm thấy phiên thuộc user.</summary>
+    Task<bool> RevokeSessionFamilyAsync(
+        Guid userId,
+        Guid familyId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Thu hồi mọi phiên đang hoạt động ngoại trừ <paramref name="keepFamilyId"/>.</summary>
+    Task<int> RevokeOtherSessionsAsync(
+        Guid userId,
+        Guid keepFamilyId,
+        CancellationToken cancellationToken = default);
 }

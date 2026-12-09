@@ -61,5 +61,21 @@ public class UpdateSettingsRequestValidator : AbstractValidator<UpdateSettingsRe
         RuleFor(x => x.Language)
             .Must(value => value is null || ProfileService.SupportedLanguages.Contains(value))
                 .WithMessage("Ngôn ngữ chỉ nhận giá trị 'vi' hoặc 'en'.");
+
+        RuleFor(x => x.ProfileVisibility)
+            .Must(value => value is null || ProfileService.SupportedProfileVisibilities.Contains(value))
+                .WithMessage("Phạm vi hồ sơ chỉ nhận 'Everyone' hoặc 'Friends'.");
+
+        RuleFor(x => x.DefaultPostVisibility)
+            .Must(value => value is null || ProfileService.SupportedPostVisibilities.Contains(value))
+                .WithMessage("Phạm vi bài viết chỉ nhận 'Public', 'Friends' hoặc 'OnlyMe'.");
+
+        RuleFor(x => x.WhoCanMessage)
+            .Must(value => value is null || ProfileService.SupportedAudienceScopes.Contains(value))
+                .WithMessage("Quyền nhắn tin chỉ nhận 'Everyone', 'Friends' hoặc 'Nobody'.");
+
+        RuleFor(x => x.WhoCanCall)
+            .Must(value => value is null || ProfileService.SupportedAudienceScopes.Contains(value))
+                .WithMessage("Quyền gọi chỉ nhận 'Everyone', 'Friends' hoặc 'Nobody'.");
     }
 }

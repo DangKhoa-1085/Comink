@@ -35,6 +35,11 @@ class PostMediaItem {
     this.thumbnailUrl,
     this.width,
     this.height,
+    this.resourceType = 'Image',
+    this.mimeType,
+    this.originalFilename,
+    this.sizeBytes = 0,
+    this.durationSeconds,
   });
 
   final String id;
@@ -42,13 +47,31 @@ class PostMediaItem {
   final String? thumbnailUrl;
   final int? width;
   final int? height;
+  final String resourceType;
+  final String? mimeType;
+  final String? originalFilename;
+  final int sizeBytes;
+  final double? durationSeconds;
+
+  bool get isVideo => resourceType == 'Video';
+  bool get isFile => resourceType == 'File';
+  bool get isImage => !isVideo && !isFile;
 
   factory PostMediaItem.fromJson(Map<String, dynamic> json) => PostMediaItem(
         id: (json['id'] ?? '').toString(),
         url: (json['url'] ?? '').toString(),
-        thumbnailUrl: json['thumbnailUrl']?.toString(),
+        thumbnailUrl: PostAuthor._nullable(json['thumbnailUrl']),
         width: json['width'] is int ? json['width'] as int : null,
         height: json['height'] is int ? json['height'] as int : null,
+        resourceType: (json['resourceType'] ?? 'Image').toString(),
+        mimeType: PostAuthor._nullable(json['mimeType']),
+        originalFilename: PostAuthor._nullable(json['originalFilename']),
+        sizeBytes: json['sizeBytes'] is int
+            ? json['sizeBytes'] as int
+            : int.tryParse(json['sizeBytes']?.toString() ?? '') ?? 0,
+        durationSeconds: json['durationSeconds'] is num
+            ? (json['durationSeconds'] as num).toDouble()
+            : double.tryParse(json['durationSeconds']?.toString() ?? ''),
       );
 }
 

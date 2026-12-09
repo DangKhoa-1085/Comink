@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,14 +16,21 @@ import '../../../core/network/providers.dart';
 import '../../../core/utils/highlight.dart';
 import '../../../core/utils/uuid.dart';
 import '../../../core/widgets/app_avatar.dart';
+import '../../../core/widgets/media_viewers.dart';
 import '../../../core/widgets/states.dart';
 import '../../auth/data/session_controller.dart';
 import '../../calls/data/call_controller.dart';
 import '../../calls/domain/call_format.dart';
+import '../../feed/data/feed_providers.dart';
+import '../../friends/data/friends_providers.dart';
+import '../../friends/presentation/block_user_dialog.dart';
+import '../../locket/data/locket_providers.dart';
 import '../../media/data/media_service.dart';
+import '../../profile/data/public_profile_providers.dart';
 import '../data/chat_providers.dart';
 import '../data/chat_realtime.dart';
 import '../domain/chat_models.dart';
+import 'conversation_media_sheet.dart';
 import 'group_info_sheet.dart';
 import 'message_search_page.dart';
 
@@ -63,10 +72,25 @@ class ChatPage extends ConsumerStatefulWidget {
   ConsumerState<ChatPage> createState() => _ChatPageState();
 }
 
+class _PendingChatAttachment {
+  const _PendingChatAttachment({
+    required this.path,
+    required this.fileName,
+    required this.resourceType,
+    required this.sizeBytes,
+    this.previewBytes,
+  });
+
+  final String path;
+  final String fileName;
+  final String resourceType;
+  final int sizeBytes;
+  final Uint8List? previewBytes;
+}
+
 class _ChatPageState extends ConsumerState<ChatPage> {
   final _controller = TextEditingController();
-  XFile? _pendingImage;
-  Uint8List? _pendingBytes;
+  _PendingChatAttachment? _pendingAttachment;
   bool _sending = false;
   bool _uploading = false;
 
@@ -211,36 +235,134 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
   }
 
-  Future<void> _pickImage() async {
+  Future<void> _pickAttachment() async {
     if (_sending) {
       return;
     }
+
     final l10n = AppLocalizations.of(context);
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.image_outlined),
+              title: Text(l10n.t('chat_attach_photo')),
+              onTap: () => Navigator.of(sheetContext).pop('image'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.videocam_outlined),
+              title: Text(l10n.t('chat_attach_video')),
+              onTap: () => Navigator.of(sheetContext).pop('video'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.attach_file),
+              title: Text(l10n.t('chat_attach_file')),
+              onTap: () => Navigator.of(sheetContext).pop('file'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) {
+      return;
+    }
+
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final file = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 85,
-        maxWidth: 1920,
-      );
-      if (file == null) {
-        return;
-      }
-      final bytes = await file.readAsBytes();
-      if (bytes.length > MediaService.maxImageBytes) {
-        messenger.showSnackBar(
-          SnackBar(content: Text(l10n.error('MEDIA_TOO_LARGE'))),
+      if (choice == 'image') {
+        final file = await ImagePicker().pickImage(
+          source: ImageSource.gallery,
+          imageQuality: 85,
+          maxWidth: 1920,
         );
-        return;
+        if (file == null) {
+          return;
+        }
+        final bytes = await file.readAsBytes();
+        if (bytes.length > MediaService.maxImageBytes) {
+          messenger.showSnackBar(
+            SnackBar(content: Text(l10n.error('MEDIA_TOO_LARGE'))),
+          );
+          return;
+        }
+        setState(() {
+          _pendingAttachment = _PendingChatAttachment(
+            path: file.path,
+            fileName: file.name,
+            resourceType: 'Image',
+            sizeBytes: bytes.length,
+            previewBytes: bytes,
+          );
+        });
+      } else if (choice == 'video') {
+        final file = await ImagePicker().pickVideo(source: ImageSource.gallery);
+        if (file == null) {
+          return;
+        }
+        final size = await file.length();
+        if (size > MediaService.maxVideoBytes) {
+          messenger.showSnackBar(
+            SnackBar(content: Text(l10n.error('MEDIA_TOO_LARGE'))),
+          );
+          return;
+        }
+        setState(() {
+          _pendingAttachment = _PendingChatAttachment(
+            path: file.path,
+            fileName: file.name,
+            resourceType: 'Video',
+            sizeBytes: size,
+          );
+        });
+      } else if (choice == 'file') {
+        final picked = await FilePicker.pickFile(
+          type: FileType.custom,
+          allowedExtensions: const [
+            'pdf',
+            'doc',
+            'docx',
+            'xls',
+            'xlsx',
+            'ppt',
+            'pptx',
+            'txt',
+            'zip',
+          ],
+        );
+        if (picked == null || picked.path == null || picked.path!.isEmpty) {
+          return;
+        }
+        if (MediaService.mimeTypeForFileName(picked.name) == null) {
+          messenger.showSnackBar(
+            SnackBar(content: Text(l10n.error('MEDIA_UNSUPPORTED_TYPE'))),
+          );
+          return;
+        }
+        final fileSize = await File(picked.path!).length();
+        if (fileSize > MediaService.maxFileBytes) {
+          messenger.showSnackBar(
+            SnackBar(content: Text(l10n.error('MEDIA_TOO_LARGE'))),
+          );
+          return;
+        }
+        setState(() {
+          _pendingAttachment = _PendingChatAttachment(
+            path: picked.path!,
+            fileName: picked.name,
+            resourceType: 'File',
+            sizeBytes: fileSize,
+          );
+        });
       }
-      setState(() {
-        _pendingImage = file;
-        _pendingBytes = bytes;
-      });
     } catch (_) {
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.error('MEDIA_UPLOAD_FAILED'))),
-      );
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text(l10n.error('MEDIA_UPLOAD_FAILED'))),
+        );
+      }
     }
   }
 
@@ -637,6 +759,59 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     }
   }
 
+  Future<void> _blockPeer(ConversationPeer peer) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final confirmed = await showBlockUserConfirmDialog(
+      context,
+      displayName: peer.displayName,
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+
+    try {
+      await ref.read(apiClientProvider).post('/api/blocks/${peer.userId}');
+      _invalidateBlockCaches(peer.userId);
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.t('block_success'))));
+      }
+    } on ApiException catch (error) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.error(error.code))));
+      }
+    }
+  }
+
+  Future<void> _unblockPeer(ConversationPeer peer) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(apiClientProvider).delete('/api/blocks/${peer.userId}');
+      _invalidateBlockCaches(peer.userId);
+      if (mounted) {
+        messenger.showSnackBar(
+          SnackBar(content: Text(l10n.t('block_unblocked_success'))),
+        );
+      }
+    } on ApiException catch (error) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(l10n.error(error.code))));
+      }
+    }
+  }
+
+  void _invalidateBlockCaches(String userId) {
+    ref.invalidate(conversationDetailProvider(widget.conversationId));
+    ref.invalidate(conversationsProvider);
+    ref.invalidate(friendsProvider);
+    ref.invalidate(blockedUsersProvider);
+    ref.invalidate(publicProfileProvider(userId));
+    ref.invalidate(userPostsProvider(userId));
+    ref.invalidate(feedProvider);
+    ref.invalidate(locketsProvider);
+  }
+
   Future<void> _showMessageActions(ChatMessage message) async {
     final l10n = AppLocalizations.of(context);
     final currentUserId = ref.read(sessionControllerProvider).user?.id ?? '';
@@ -784,7 +959,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return;
     }
 
-    if ((text.isEmpty && _pendingImage == null) || _sending) {
+    if ((text.isEmpty && _pendingAttachment == null) || _sending) {
       return;
     }
 
@@ -794,14 +969,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     try {
       final mediaIds = <String>[];
-      if (_pendingImage != null) {
+      final pending = _pendingAttachment;
+      if (pending != null) {
         setState(() => _uploading = true);
-        mediaIds.addAll(
-          await ref.read(mediaServiceProvider).uploadAll(
-                [_pendingImage!],
-                context: 'Message',
-              ),
-        );
+        final asset = await ref.read(mediaServiceProvider).uploadPath(
+              path: pending.path,
+              fileName: pending.fileName,
+              context: 'Message',
+              sizeBytes: pending.sizeBytes,
+            );
+        mediaIds.add(asset.id);
         if (mounted) {
           setState(() => _uploading = false);
         }
@@ -819,8 +996,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _controller.clear();
       if (mounted) {
         setState(() {
-          _pendingImage = null;
-          _pendingBytes = null;
+          _pendingAttachment = null;
           _replyTo = null;
         });
       }
@@ -1014,6 +1190,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final messages = ref.watch(messagesProvider(widget.conversationId));
 
     final detailValue = detail.asData?.value;
+    final isBlockedByMe = detailValue?.isBlockedByMe ?? false;
+    final isBlockedByPeer = detailValue?.isBlockedByPeer ?? false;
+    final isBlocked = isBlockedByMe || isBlockedByPeer;
 
     // Tin mới (hoặc mở khung chat) → đánh dấu đã đọc; server chỉ tiến mốc nên gọi lại vô hại.
     ref.listen(messagesProvider(widget.conversationId), (previous, next) {
@@ -1132,32 +1311,49 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 : headerContent,
         shape: Border(bottom: BorderSide(color: colors.outlineVariant)),
         actions: [
-          IconButton(
-            tooltip: l10n.t('call_audio'),
-            onPressed: () => ref
-                .read(callControllerProvider.notifier)
-                .start(widget.conversationId, video: false),
-            icon: const Icon(Icons.call),
-          ),
-          IconButton(
-            tooltip: l10n.t('call_video'),
-            onPressed: () => ref
-                .read(callControllerProvider.notifier)
-                .start(widget.conversationId, video: true),
-            icon: const Icon(Icons.videocam),
-          ),
+          if (!isBlocked) ...[
+            IconButton(
+              tooltip: l10n.t('call_audio'),
+              onPressed: () => ref
+                  .read(callControllerProvider.notifier)
+                  .start(widget.conversationId, video: false),
+              icon: const Icon(Icons.call),
+            ),
+            IconButton(
+              tooltip: l10n.t('call_video'),
+              onPressed: () => ref
+                  .read(callControllerProvider.notifier)
+                  .start(widget.conversationId, video: true),
+              icon: const Icon(Icons.videocam),
+            ),
+          ],
           PopupMenuButton<String>(
             tooltip: l10n.t('chat_more'),
             onSelected: (value) {
               switch (value) {
                 case 'group_info':
                   unawaited(_openGroupInfo());
+                case 'media':
+                  unawaited(
+                    showConversationMediaSheet(
+                      context,
+                      conversationId: widget.conversationId,
+                    ),
+                  );
                 case 'pinned':
                   unawaited(_showPinnedSheet());
                 case 'search':
                   unawaited(_openSearch());
                 case 'mute':
                   unawaited(_showMuteSheet());
+                case 'block':
+                  if (directPeer != null) {
+                    unawaited(_blockPeer(directPeer));
+                  }
+                case 'unblock':
+                  if (directPeer != null) {
+                    unawaited(_unblockPeer(directPeer));
+                  }
               }
             },
             itemBuilder: (context) => [
@@ -1166,12 +1362,27 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                   value: 'group_info',
                   child: Text(l10n.t('chat_group_info')),
                 ),
+              PopupMenuItem(
+                value: 'media',
+                child: Text(l10n.t('chat_shared_media')),
+              ),
               PopupMenuItem(value: 'pinned', child: Text(l10n.t('chat_pinned'))),
               PopupMenuItem(
                 value: 'search',
                 child: Text(l10n.t('chat_search_in_conversation')),
               ),
               PopupMenuItem(value: 'mute', child: Text(l10n.t('chat_mute'))),
+              if (directPeer != null)
+                PopupMenuItem(
+                  value: isBlockedByMe ? 'unblock' : 'block',
+                  child: Text(
+                    isBlockedByMe ? l10n.t('block_unblock') : l10n.t('block_action'),
+                    style: TextStyle(
+                      color: isBlockedByMe ? colors.primary : colors.error,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
             ],
           ),
         ],
@@ -1270,13 +1481,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     : _MessageList(
                         messages: merged,
                         currentUserId: currentUserId,
-                        memberNames: detailValue == null
-                            ? const <String, String>{}
+                        membersById: detailValue == null
+                            ? const <String, ConversationPeer>{}
                             : {
                                 for (final member in detailValue.members)
-                                  member.userId: member.displayName,
+                                  member.userId: member,
                               },
-                        showSenderName: detailValue?.isGroup ?? false,
                         lastOwnMessageId: lastOwnMessage?.id,
                         readLabel: readLabel,
                         hasMore: canLoad,
@@ -1307,11 +1517,56 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               ),
             ),
           ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: colors.surface,
-              border: Border(top: BorderSide(color: colors.outlineVariant)),
-            ),
+          if (isBlocked)
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow,
+                border: Border(top: BorderSide(color: colors.outlineVariant)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.block_outlined,
+                        size: 18,
+                        color: isBlockedByMe ? colors.error : colors.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          isBlockedByMe
+                              ? l10n.t('chat_blocked_by_me', {
+                                  'name': directPeer?.displayName ?? title,
+                                })
+                              : l10n.t('chat_blocked_by_peer'),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      if (isBlockedByMe)
+                        if (directPeer case final peer?) ...[
+                          const SizedBox(width: 8),
+                          OutlinedButton(
+                            onPressed: () => unawaited(_unblockPeer(peer)),
+                            child: Text(l10n.t('block_unblock')),
+                          ),
+                        ],
+                    ],
+                  ),
+                ),
+              ),
+            )
+          else
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: colors.surface,
+                border: Border(top: BorderSide(color: colors.outlineVariant)),
+              ),
             child: SafeArea(
               top: false,
               child: Padding(
@@ -1380,32 +1635,77 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         ),
                       ),
                     ),
-                  if (_pendingBytes != null)
+                  if (_pendingAttachment case final pending?)
                     Align(
                       alignment: Alignment.centerLeft,
                       child: Padding(
                         padding: const EdgeInsets.only(bottom: 6),
                         child: Stack(
                           children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(10),
-                              child: Image.memory(
-                                _pendingBytes!,
-                                width: 64,
-                                height: 64,
-                                fit: BoxFit.cover,
+                            if (pending.previewBytes != null)
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Image.memory(
+                                  pending.previewBytes!,
+                                  width: 64,
+                                  height: 64,
+                                  fit: BoxFit.cover,
+                                ),
+                              )
+                            else
+                              Container(
+                                constraints: const BoxConstraints(maxWidth: 240),
+                                padding: const EdgeInsets.fromLTRB(10, 8, 28, 8),
+                                decoration: BoxDecoration(
+                                  color: colors.surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: colors.outlineVariant),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      pending.resourceType == 'Video'
+                                          ? Icons.videocam_outlined
+                                          : Icons.insert_drive_file_outlined,
+                                      size: 20,
+                                      color: colors.primary,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Flexible(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            pending.fileName,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          Text(
+                                            MediaService.formatFileSize(pending.sizeBytes),
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              color: colors.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
                             Positioned(
                               top: 0,
                               right: 0,
                               child: GestureDetector(
                                 onTap: _sending
                                     ? null
-                                    : () => setState(() {
-                                          _pendingImage = null;
-                                          _pendingBytes = null;
-                                        }),
+                                    : () => setState(() => _pendingAttachment = null),
                                 child: Container(
                                   padding: const EdgeInsets.all(2),
                                   decoration: const BoxDecoration(
@@ -1424,8 +1724,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       IconButton(
-                        onPressed: _sending || _editing != null ? null : _pickImage,
-                        icon: const Icon(Icons.image_outlined),
+                        onPressed: _sending || _editing != null ? null : _pickAttachment,
+                        icon: const Icon(Icons.attach_file),
                         tooltip: l10n.t('chat_add_image'),
                       ),
                       Expanded(
@@ -1474,8 +1774,7 @@ class _MessageList extends StatelessWidget {
   const _MessageList({
     required this.messages,
     required this.currentUserId,
-    required this.memberNames,
-    required this.showSenderName,
+    required this.membersById,
     required this.hasMore,
     required this.loadingOlder,
     required this.onLoadOlder,
@@ -1492,8 +1791,7 @@ class _MessageList extends StatelessWidget {
 
   final List<ChatMessage> messages;
   final String currentUserId;
-  final Map<String, String> memberNames;
-  final bool showSenderName;
+  final Map<String, ConversationPeer> membersById;
   final bool hasMore;
   final bool loadingOlder;
   final VoidCallback onLoadOlder;
@@ -1513,14 +1811,25 @@ class _MessageList extends StatelessWidget {
     final reversed = messages.reversed.toList(growable: false);
     final itemCount = reversed.length + (hasMore ? 1 : 0);
 
-    Widget buildMessage(ChatMessage message) {
+    Widget buildMessage(int index) {
+      final message = reversed[index];
+      final prev = index + 1 < reversed.length ? reversed[index + 1] : null;
+      final isFirstInGroup = prev == null ||
+          prev.senderId != message.senderId ||
+          prev.type == 'System' ||
+          message.createdAt.difference(prev.createdAt).inMinutes >= 5;
+      final isMine = message.senderId == currentUserId;
+      final sender = membersById[message.senderId];
       final isTarget = message.id == highlightMessageId;
       return _MessageBubble(
         key: isTarget ? targetMessageKey : null,
         message: message,
-        isMine: message.senderId == currentUserId,
+        isMine: isMine,
         isPinned: pinnedMessageIds.contains(message.id),
-        senderName: showSenderName ? memberNames[message.senderId] ?? '' : '',
+        senderName: !isMine && isFirstInGroup ? (sender?.displayName ?? '') : '',
+        senderAvatarUrl: sender?.avatarUrl,
+        showAvatar: !isMine && isFirstInGroup && message.type != 'System',
+        reserveAvatarSpace: !isMine && message.type != 'System',
         statusLabel: message.id == lastOwnMessageId ? readLabel : null,
         highlightTerm: highlightTerm,
         onLongPress: () => onLongPress(message),
@@ -1534,7 +1843,7 @@ class _MessageList extends StatelessWidget {
       return ListView(
         reverse: true,
         padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-        children: [for (final message in reversed) buildMessage(message)],
+        children: [for (var i = 0; i < reversed.length; i++) buildMessage(i)],
       );
     }
 
@@ -1561,7 +1870,7 @@ class _MessageList extends StatelessWidget {
           );
         }
 
-        return buildMessage(reversed[index]);
+        return buildMessage(index);
       },
     );
   }
@@ -1574,8 +1883,11 @@ class _MessageBubble extends StatelessWidget {
     required this.isMine,
     required this.isPinned,
     required this.senderName,
+    required this.showAvatar,
+    required this.reserveAvatarSpace,
     required this.onLongPress,
     required this.onReact,
+    this.senderAvatarUrl,
     this.statusLabel,
     this.highlightTerm,
   });
@@ -1584,6 +1896,9 @@ class _MessageBubble extends StatelessWidget {
   final bool isMine;
   final bool isPinned;
   final String senderName;
+  final String? senderAvatarUrl;
+  final bool showAvatar;
+  final bool reserveAvatarSpace;
   final VoidCallback onLongPress;
   final ValueChanged<String> onReact;
   final String? statusLabel;
@@ -1602,41 +1917,42 @@ class _MessageBubble extends StatelessWidget {
       TimeOfDay.fromDateTime(message.createdAt),
       alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
     );
-    final maxWidth = MediaQuery.sizeOf(context).width * 0.78;
+    final maxWidth = MediaQuery.sizeOf(context).width * 0.74;
 
-    return Align(
-      alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
-      child: Column(
-        crossAxisAlignment: isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-        children: [
-          GestureDetector(
-            onLongPress: onLongPress,
-            child: Container(
-              constraints: BoxConstraints(maxWidth: maxWidth),
-              margin: const EdgeInsets.symmetric(vertical: 3),
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-              decoration: BoxDecoration(
-                color: bubbleColor,
-                border: isMine ? null : Border.all(color: colors.outlineVariant),
-                borderRadius: BorderRadius.only(
-                  topLeft: const Radius.circular(16),
-                  topRight: const Radius.circular(16),
-                  bottomLeft: Radius.circular(isMine ? 16 : 4),
-                  bottomRight: Radius.circular(isMine ? 4 : 16),
-                ),
+    final bubbleBody = Column(
+      crossAxisAlignment: isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      children: [
+        GestureDetector(
+          onLongPress: onLongPress,
+          child: Container(
+            constraints: BoxConstraints(maxWidth: maxWidth),
+            margin: const EdgeInsets.symmetric(vertical: 3),
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+            decoration: BoxDecoration(
+              color: bubbleColor,
+              border: isMine ? null : Border.all(color: colors.outlineVariant),
+              borderRadius: BorderRadius.only(
+                topLeft: const Radius.circular(16),
+                topRight: const Radius.circular(16),
+                bottomLeft: Radius.circular(isMine ? 16 : 4),
+                bottomRight: Radius.circular(isMine ? 4 : 16),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (senderName.isNotEmpty)
-                    Text(
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (senderName.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text(
                       senderName,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 11.5,
                         fontWeight: FontWeight.w700,
                         color: isMine ? colors.onPrimaryContainer : colors.primary,
                       ),
                     ),
+                  ),
                   if (message.replyTo != null)
                     _QuoteBlock(
                       quote: message.replyTo!,
@@ -1679,26 +1995,61 @@ class _MessageBubble extends StatelessWidget {
                       ),
                     )
                   else ...[
-                    if (message.attachments.isNotEmpty)
+                    if (message.attachments.isNotEmpty) ...[
                       for (final attachment in message.attachments)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 4),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
-                            child: Image.network(
-                              AppConfig.resolveMediaUrl(attachment.url),
-                              width: double.infinity,
-                              height: 160,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => Container(
-                                height: 80,
-                                alignment: Alignment.center,
-                                color: colors.surfaceContainerHighest,
-                                child: Icon(Icons.broken_image_outlined, color: colors.outline),
-                              ),
-                            ),
-                          ),
+                          child: attachment.isVideo
+                              ? VideoAttachmentCard(
+                                  url: attachment.url,
+                                  thumbnailUrl: attachment.thumbnailUrl,
+                                  durationSeconds: attachment.durationSeconds,
+                                  title: attachment.originalFilename,
+                                  height: 165,
+                                )
+                              : attachment.isFile
+                                  ? FileAttachmentCard(
+                                      url: attachment.url,
+                                      fileName: attachment.originalFilename,
+                                      sizeBytes: attachment.sizeBytes,
+                                      isMine: isMine,
+                                    )
+                                  : GestureDetector(
+                                      onTap: () {
+                                        final imgs = message.attachments
+                                            .where((item) => item.isImage)
+                                            .map((item) => item.url)
+                                            .toList(growable: false);
+                                        final idx = imgs.indexOf(attachment.url);
+                                        unawaited(
+                                          showImageLightbox(
+                                            context,
+                                            urls: imgs,
+                                            initialIndex: idx < 0 ? 0 : idx,
+                                          ),
+                                        );
+                                      },
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: Image.network(
+                                          AppConfig.resolveMediaUrl(attachment.url),
+                                          width: double.infinity,
+                                          height: 160,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, _, _) => Container(
+                                            height: 80,
+                                            alignment: Alignment.center,
+                                            color: colors.surfaceContainerHighest,
+                                            child: Icon(
+                                              Icons.broken_image_outlined,
+                                              color: colors.outline,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                         ),
+                    ],
                     if (message.content != null)
                       message.type == 'Call'
                           ? Row(
@@ -1810,6 +2161,38 @@ class _MessageBubble extends StatelessWidget {
                 ],
               ),
             ),
+        ],
+      );
+
+    if (!reserveAvatarSpace) {
+      return Align(
+        alignment: isMine ? Alignment.centerRight : Alignment.centerLeft,
+        child: bubbleBody,
+      );
+    }
+
+    return Padding(
+      padding: EdgeInsets.only(top: showAvatar ? 4 : 0),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 34,
+            child: showAvatar
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 3),
+                    child: GestureDetector(
+                      onTap: () => context.push('/users/${message.senderId}'),
+                      child: AppAvatar(
+                        name: senderName,
+                        url: senderAvatarUrl,
+                        radius: 14,
+                      ),
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          Flexible(child: bubbleBody),
         ],
       ),
     );

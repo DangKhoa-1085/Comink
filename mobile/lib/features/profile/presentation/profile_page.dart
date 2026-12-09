@@ -19,6 +19,8 @@ import '../../media/data/media_service.dart';
 import '../../notifications/data/push_service.dart';
 import '../data/profile_providers.dart';
 import '../domain/my_profile.dart';
+import 'albums_section.dart';
+import 'my_media_page.dart';
 
 /// Tab Hồ sơ: ảnh bìa xanh nước biển, thống kê, sửa hồ sơ, đổi ngôn ngữ/giao diện, đăng xuất.
 class ProfilePage extends ConsumerWidget {
@@ -471,6 +473,23 @@ class _ProfileContentState extends ConsumerState<_ProfileContent> {
                   ),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          AlbumsSection(userId: profile.id, isOwner: true),
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: Icon(Icons.folder_copy_outlined, color: colors.primary),
+              title: Text(
+                l10n.t('my_media_title'),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(l10n.t('my_media_subtitle')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(builder: (_) => const MyMediaPage()),
+              ),
             ),
           ),
           const SizedBox(height: 12),

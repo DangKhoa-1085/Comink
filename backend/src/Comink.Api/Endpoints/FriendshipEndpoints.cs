@@ -17,6 +17,7 @@ public static class FriendshipEndpoints
             .RequireAuthorization("Authenticated");
 
         group.MapPost("/requests", SendRequestAsync)
+            .RequireRateLimiting(RateLimitingExtensions.SocialWritePolicy)
             .WithName("SendFriendRequest")
             .Produces<FriendshipDto>(StatusCodes.Status201Created)
             .ProducesProblem(StatusCodes.Status400BadRequest)

@@ -37,3 +37,14 @@ final userSearchProvider =
   final page = PagedResult.fromJson(data, UserSummary.fromJson);
   return page.items;
 });
+
+/// Danh sách tài khoản tôi đã chặn (`GET /api/blocks`).
+final blockedUsersProvider =
+    FutureProvider.autoDispose<List<BlockedUser>>((ref) async {
+  final data = await ref.watch(apiClientProvider).get(
+        '/api/blocks',
+        query: {'limit': 50},
+      );
+  final page = PagedResult.fromJson(data, BlockedUser.fromJson);
+  return page.items;
+});

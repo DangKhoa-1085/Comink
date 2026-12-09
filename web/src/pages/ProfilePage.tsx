@@ -20,6 +20,8 @@ import { useTheme } from '../hooks/useTheme'
 import { Avatar } from '../components/social/Avatar'
 import { AlbumsSection } from '../components/social/AlbumsSection'
 import { MyMediaManager } from '../components/social/MyMediaManager'
+import { PrivacySettingsSection } from '../components/settings/PrivacySettingsSection'
+import { SecuritySessionsSection } from '../components/settings/SecuritySessionsSection'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { Alert, Card, FieldError, Label, Spinner } from '../components/ui/Feedback'
@@ -494,18 +496,22 @@ export function ProfilePage() {
       {tab === 'files' && <MyMediaManager />}
 
       {tab === 'account' && (
-        <Card>
-          <h2 className="mb-4 text-base font-bold">{t('profile.account_info')}</h2>
-          <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
-            <InfoRow label={t('auth.email')} value={profile.email} />
-            <InfoRow label={t('auth.username')} value={profile.userName} />
-            <InfoRow
-              label={t('profile.joined_at')}
-              value={new Date(profile.createdAt).toLocaleDateString()}
-            />
-          </dl>
-          <p className="mt-3 text-xs text-slate-400">{t('profile.email_readonly')}</p>
-        </Card>
+        <div className="space-y-4">
+          <Card>
+            <h2 className="mb-4 text-base font-bold">{t('profile.account_info')}</h2>
+            <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
+              <InfoRow label={t('auth.email')} value={profile.email} />
+              <InfoRow label={t('auth.username')} value={profile.userName} />
+              <InfoRow
+                label={t('profile.joined_at')}
+                value={new Date(profile.createdAt).toLocaleDateString()}
+              />
+            </dl>
+            <p className="mt-3 text-xs text-slate-400">{t('profile.email_readonly')}</p>
+          </Card>
+
+          <SecuritySessionsSection profile={profile} />
+        </div>
       )}
 
       {tab === 'settings' && (
@@ -533,6 +539,8 @@ export function ProfilePage() {
               <span>{isDark ? t('nav.theme_dark') : t('nav.theme_light')}</span>
             </Button>
           </div>
+
+          <PrivacySettingsSection profile={profile} />
 
           <div className="space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
             <h2 className="text-sm font-bold">{t('profile.notifications_title')}</h2>

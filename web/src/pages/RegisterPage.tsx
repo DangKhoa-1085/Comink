@@ -22,6 +22,7 @@ export function RegisterPage() {
   const fieldErrors = useAuthStore((state) => state.fieldErrors)
   const clearError = useAuthStore((state) => state.clearError)
   const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
 
   const {
     register,
@@ -29,7 +30,7 @@ export function RegisterPage() {
     formState: { errors },
   } = useForm<RegisterFormValues>({
     resolver: zodResolver(registerSchema),
-    defaultValues: { userName: '', email: '', displayName: '', password: '' },
+    defaultValues: { userName: '', email: '', displayName: '', password: '', confirmPassword: '' },
   })
 
   const onSubmit = async (values: RegisterFormValues) => {
@@ -143,6 +144,33 @@ export function RegisterPage() {
             {!errors.password && (
               <p className="mt-1 text-xs text-slate-400">{t('auth.password_hint')}</p>
             )}
+          </div>
+
+          <div>
+            <Label htmlFor="confirmPassword">{t('auth.confirm_password')}</Label>
+            <div className="relative">
+              <Input
+                id="confirmPassword"
+                type={showConfirmPassword ? 'text' : 'password'}
+                autoComplete="new-password"
+                className="pr-10"
+                invalid={Boolean(errors.confirmPassword || fieldErrors.confirmPassword)}
+                {...register('confirmPassword')}
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirmPassword((prev) => !prev)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                aria-label={t('auth.confirm_password')}
+              >
+                {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+            <FieldError>
+              {errors.confirmPassword
+                ? t(errors.confirmPassword.message ?? '')
+                : fieldErrors.confirmPassword?.[0]}
+            </FieldError>
           </div>
 
           <Button type="submit" className="w-full" disabled={loading}>

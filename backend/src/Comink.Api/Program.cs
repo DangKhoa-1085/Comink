@@ -1,4 +1,5 @@
 // Program.cs — Entry point của Comink.Api
+using Comink.Api.Common;
 using Comink.Api.Endpoints;
 using Comink.Api.Hubs;
 using Comink.Api.Realtime;
@@ -139,6 +140,9 @@ try
 
     // --- SignalR ---
     builder.Services.AddSignalR();
+
+    // --- Rate Limiting (Đợt 1 Bảo mật NC) ---
+    builder.Services.AddCominkRateLimiting(builder.Configuration);
 
     // --- CORS ---
     builder.Services.AddCors(options =>
@@ -283,6 +287,38 @@ try
         }
     }
 
+    // --- Trạng thái dịch vụ Email (Đợt 1 Bảo mật NC) ---
+    using (var emailScope = app.Services.CreateScope())
+    {
+        var emailOptions = emailScope.ServiceProvider
+            .GetRequiredService<Microsoft.Extensions.Options.IOptions<
+                Comink.Infrastructure.Email.EmailOptions>>()
+            .Value;
+        var emailLogger = emailScope.ServiceProvider
+            .GetRequiredService<ILoggerFactory>()
+            .CreateLogger("Email");
+
+        if (emailOptions.UseResendHttp)
+        {
+            emailLogger.LogInformation(
+                "Email: BẬT qua Resend HTTPS API (from={From})",
+                emailOptions.From);
+        }
+        else if (!string.IsNullOrWhiteSpace(emailOptions.Host))
+        {
+            emailLogger.LogInformation(
+                "Email: BẬT qua SMTP ({Host}:{Port}, from={From})",
+                emailOptions.Host,
+                emailOptions.Port,
+                emailOptions.From);
+        }
+        else
+        {
+            emailLogger.LogWarning(
+                "Email: TẮT — chưa cấu hình Email__ResendApiKey hoặc Email__Host; email xác minh và đặt lại mật khẩu sẽ bị bỏ qua.");
+        }
+    }
+
     if (app.Environment.IsDevelopment())
     {
         app.MapOpenApi();
@@ -325,9 +361,11 @@ try
         }
     });
     app.UseStatusCodePages();
+    app.UseMiddleware<Comink.Api.Common.SecurityHeadersMiddleware>();
     app.UseCors("AllowWebClient");
     app.UseAuthentication();
     app.UseAuthorization();
+    app.UseRateLimiter();
 
     // --- Health check endpoint ---
     app.MapGet("/health", () => Results.Ok(new { status = "healthy", timestamp = DateTimeOffset.UtcNow }))

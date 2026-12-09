@@ -21,7 +21,11 @@ export interface AuthUser {
   displayName: string
   avatarUrl?: string | null
   roles: string[]
+  emailConfirmed?: boolean
 }
+
+export type ProfileVisibility = 'Everyone' | 'Friends'
+export type AudienceScope = 'Everyone' | 'Friends' | 'Nobody'
 
 /** Kết quả đăng ký / đăng nhập / làm mới token. */
 export interface AuthResponse {
@@ -30,6 +34,17 @@ export interface AuthResponse {
   refreshToken: string
   refreshTokenExpiresAt: string
   user: AuthUser
+}
+
+/** Thông tin một phiên đăng nhập đang hoạt động. */
+export interface UserSession {
+  sessionId: string
+  deviceName: string | null
+  ipAddress: string | null
+  userAgent: string | null
+  createdAt: string
+  expiresAt: string
+  isCurrent: boolean
 }
 
 /** Hồ sơ đầy đủ của chính người dùng đang đăng nhập. */
@@ -49,6 +64,13 @@ export interface MyProfile {
   language: 'vi' | 'en'
   roles: string[]
   createdAt: string
+  emailConfirmed?: boolean
+  profileVisibility?: ProfileVisibility
+  defaultPostVisibility?: Visibility
+  whoCanMessage?: AudienceScope
+  whoCanCall?: AudienceScope
+  showOnlineStatus?: boolean
+  showReadReceipts?: boolean
 }
 
 /** Một dòng trong danh sách tài khoản của trang quản trị. */
@@ -78,6 +100,19 @@ export interface RegisterPayload {
   email: string
   password: string
   displayName: string
+  confirmPassword?: string
+}
+
+export interface ResetPasswordPayload {
+  email: string
+  token: string
+  newPassword: string
+}
+
+export interface ChangePasswordPayload {
+  currentPassword: string
+  newPassword: string
+  revokeOtherSessions?: boolean
 }
 
 export interface LoginPayload {
@@ -97,6 +132,12 @@ export interface UpdateProfilePayload {
 
 export interface UpdateSettingsPayload {
   language?: 'vi' | 'en'
+  profileVisibility?: ProfileVisibility
+  defaultPostVisibility?: Visibility
+  whoCanMessage?: AudienceScope
+  whoCanCall?: AudienceScope
+  showOnlineStatus?: boolean
+  showReadReceipts?: boolean
 }
 
 // --- Giai đoạn 2: mạng xã hội (docs/05_api_contract.md mục 7) ---
@@ -143,6 +184,7 @@ export interface PublicProfile {
   friendCount: number
   createdAt: string
   relationship: Relationship
+  isPrivateRestricted?: boolean
 }
 
 /** Một dòng quan hệ bạn bè. */

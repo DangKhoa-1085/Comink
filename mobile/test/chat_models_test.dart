@@ -202,4 +202,44 @@ void main() {
     expect(visibleDetail.isHidden, isFalse);
     expect(hiddenDetail.isHidden, isTrue);
   });
+
+  test('ConversationSummary, ConversationDetail and HiddenPinStatus parse actions & block flags',
+      () {
+    final summary = ConversationSummary.fromJson({
+      'id': 'c-pinned',
+      'type': 'Direct',
+      'memberCount': 2,
+      'unreadCount': 0,
+      'isPinned': true,
+      'pinnedAt': '2026-12-01T10:00:00Z',
+      'category': 'CloseFriends',
+      'isMarkedUnread': true,
+      'isBlockedByMe': true,
+    });
+    final detail = ConversationDetail.fromJson({
+      'id': 'c-blocked',
+      'type': 'Direct',
+      'members': const [],
+      'isBlockedByPeer': true,
+      'category': 'Work',
+    });
+    final pinStatus = HiddenPinStatus.fromJson({
+      'hasPin': true,
+      'hiddenCount': 2,
+    });
+
+    expect(summary.isPinned, isTrue);
+    expect(summary.pinnedAt, isNotNull);
+    expect(summary.category, 'CloseFriends');
+    expect(summary.isMarkedUnread, isTrue);
+    expect(summary.hasUnread, isTrue);
+    expect(summary.isBlocked, isTrue);
+
+    expect(detail.isBlockedByPeer, isTrue);
+    expect(detail.isBlocked, isTrue);
+    expect(detail.category, 'Work');
+
+    expect(pinStatus.hasPin, isTrue);
+    expect(pinStatus.hiddenCount, 2);
+  });
 }

@@ -19,6 +19,7 @@ public static class MediaEndpoints
             .RequireAuthorization("Authenticated");
 
         group.MapPost("/signature", GetSignatureAsync)
+            .RequireRateLimiting(RateLimitingExtensions.MediaSignPolicy)
             .WithName("GetMediaSignature")
             .Produces<MediaSignatureDto>()
             .ProducesProblem(StatusCodes.Status400BadRequest);

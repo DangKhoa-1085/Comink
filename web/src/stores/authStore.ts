@@ -59,6 +59,7 @@ export const useAuthStore = create<AuthState>((set) => ({
           ...auth.user,
           displayName: profile.displayName,
           avatarUrl: profile.avatarUrl,
+          emailConfirmed: profile.emailConfirmed ?? auth.user.emailConfirmed,
         }
         session.setUser(user)
       } catch {
@@ -141,6 +142,7 @@ export const useAuthStore = create<AuthState>((set) => ({
         displayName: profile.displayName,
         avatarUrl: profile.avatarUrl,
         roles: profile.roles,
+        emailConfirmed: profile.emailConfirmed,
       }
       session.setUser(user)
       queryClient.setQueryData(['profile', 'me', user.id], profile)

@@ -57,8 +57,20 @@ public class ConversationService : IConversationService
             return OperationResult<ConversationOpenResult>.Failure(ErrorCodes.MessagingUserBlocked);
         }
 
-        // Quyết định D1 (docs/tasks/phase3_messaging.md mục 2): chỉ bạn bè mới nhắn tin được.
-        if (!await SocialLookup.AreFriendsAsync(_db, currentUserId, targetUserId, cancellationToken))
+        // Kiểm tra cài đặt quyền riêng tư ai được phép nhắn tin cho người nhận.
+        var whoCanMessage = await _db.UserSettings
+            .AsNoTracking()
+            .Where(s => s.UserId == targetUserId)
+            .Select(s => s.WhoCanMessage)
+            .FirstOrDefaultAsync(cancellationToken) ?? "Friends";
+
+        if (string.Equals(whoCanMessage, "Nobody", StringComparison.Ordinal))
+        {
+            return OperationResult<ConversationOpenResult>.Failure(ErrorCodes.PrivacyMessageRestricted);
+        }
+
+        if (!string.Equals(whoCanMessage, "Everyone", StringComparison.Ordinal) &&
+            !await SocialLookup.AreFriendsAsync(_db, currentUserId, targetUserId, cancellationToken))
         {
             return OperationResult<ConversationOpenResult>.Failure(ErrorCodes.MessagingNotFriends);
         }
@@ -381,9 +393,15 @@ public class ConversationService : IConversationService
             .ToListAsync(cancellationToken);
 
         // Trạng thái online của "người còn lại" trong chat 1–1 (một lượt hỏi Redis).
-        var presenceByUser = await _presence.GetStatusesAsync(
-            peers.Select(p => p.UserId).Distinct().ToList(),
-            cancellationToken);
+        var peerUserIds = peers.Select(p => p.UserId).Distinct().ToList();
+        var presenceByUser = await _presence.GetStatusesAsync(peerUserIds, cancellationToken);
+        var hiddenPresenceUserIds = peerUserIds.Count == 0
+            ? []
+            : await _db.UserSettings
+                .AsNoTracking()
+                .Where(s => peerUserIds.Contains(s.UserId) && !s.ShowOnlineStatus)
+                .Select(s => s.UserId)
+                .ToHashSetAsync(cancellationToken);
 
         // Số tin chưa đọc thật: chỉ tính các tin sau cả mốc đọc và mốc xóa lịch sử phía tôi.
         var unreadRows = await (
@@ -418,7 +436,8 @@ public class ConversationService : IConversationService
             }
 
             var memberCount = memberCounts.FirstOrDefault(x => x.ConversationId == row.Id)?.Count ?? 0;
-            var peerPresence = peer is null ? null : presenceByUser.GetValueOrDefault(peer.UserId);
+            var hidePeerPresence = peer is not null && hiddenPresenceUserIds.Contains(peer.UserId);
+            var peerPresence = peer is null || hidePeerPresence ? null : presenceByUser.GetValueOrDefault(peer.UserId);
 
             return new ConversationSummaryDto(
                 row.Id,
@@ -485,14 +504,21 @@ public class ConversationService : IConversationService
             .ThenBy(m => m.JoinedAt)
             .ToList();
 
-        var presenceByUser = await _presence.GetStatusesAsync(
-            activeMembers.Select(m => m.UserId).ToList(),
-            cancellationToken);
+        var activeUserIds = activeMembers.Select(m => m.UserId).ToList();
+        var presenceByUser = await _presence.GetStatusesAsync(activeUserIds, cancellationToken);
+        var hiddenPresenceUserIds = activeUserIds.Count == 0
+            ? []
+            : await _db.UserSettings
+                .AsNoTracking()
+                .Where(s => activeUserIds.Contains(s.UserId) && !s.ShowOnlineStatus)
+                .Select(s => s.UserId)
+                .ToHashSetAsync(cancellationToken);
 
         var members = activeMembers
             .Select(m =>
             {
-                var presence = presenceByUser.GetValueOrDefault(m.UserId);
+                var hidePresence = m.UserId != currentUserId && hiddenPresenceUserIds.Contains(m.UserId);
+                var presence = hidePresence ? null : presenceByUser.GetValueOrDefault(m.UserId);
                 return new ConversationMemberDto(
                     m.UserId,
                     m.User.UserName ?? string.Empty,
@@ -676,15 +702,23 @@ public class ConversationService : IConversationService
         // trong cùng request các chỗ đọc sau đó thấy đúng mốc mới.
         await _db.Entry(member).ReloadAsync(cancellationToken);
 
-        // Phát cho MỌI thành viên còn hiệu lực để người gửi thấy "Đã đọc" ngay, kể cả khi
-        // hội thoại được tạo sau lúc client kết nối (bài học GĐ 3: phát qua user:{id}).
-        var memberUserIds = await _db.ConversationMembers
+        // Nếu người dùng tắt thông báo đã xem, vẫn cập nhật mốc cho chính mình để xóa badge chưa đọc,
+        // nhưng chỉ đồng bộ sự kiện sang các tab của chính mình (không gửi tới đối phương).
+        var showReadReceipts = await _db.UserSettings
             .AsNoTracking()
-            .Where(m => m.ConversationId == conversationId && m.LeftAt == null)
-            .Select(m => m.UserId)
-            .ToListAsync(cancellationToken);
+            .Where(s => s.UserId == currentUserId)
+            .Select(s => (bool?)s.ShowReadReceipts)
+            .FirstOrDefaultAsync(cancellationToken) ?? true;
 
-        await _notifier.MessageReadAsync(conversationId, memberUserIds, receipt, cancellationToken);
+        var audienceUserIds = showReadReceipts
+            ? await _db.ConversationMembers
+                .AsNoTracking()
+                .Where(m => m.ConversationId == conversationId && m.LeftAt == null)
+                .Select(m => m.UserId)
+                .ToListAsync(cancellationToken)
+            : [currentUserId];
+
+        await _notifier.MessageReadAsync(conversationId, audienceUserIds, receipt, cancellationToken);
 
         return OperationResult<ReadReceiptDto>.Success(receipt);
     }
