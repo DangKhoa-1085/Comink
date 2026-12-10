@@ -260,7 +260,7 @@ public static class DependencyInjection
         services.Configure<AiProviderOptions>(configuration.GetSection(AiProviderOptions.SectionName));
         services.AddHttpClient(GeminiAiProvider.HttpClientName, client =>
         {
-            client.Timeout = TimeSpan.FromSeconds(45);
+            client.Timeout = TimeSpan.FromSeconds(90);
         });
         services.AddScoped<IAiProvider, GeminiAiProvider>();
         services.AddScoped<IAiService, AiService>();

@@ -21,6 +21,11 @@ public class AiProviderOptions
     /// <summary>Số lượt gọi AI thành công tối đa mỗi người dùng trong một ngày UTC.</summary>
     public int DailyQuotaPerUser { get; set; } = AiRules.DefaultDailyQuota;
 
+    /// <summary>
+    /// Ngân sách token suy nghĩ ẩn cho dòng <c>gemini-2.5-flash*</c> (mặc định <c>0</c> để tắt thinking, giúp phản hồi nhanh và tránh timeout).
+    /// </summary>
+    public int? ThinkingBudget { get; set; } = 0;
+
     /// <summary><c>true</c> khi đã có khóa API thật (không rỗng và không phải placeholder mẫu).</summary>
     public bool IsConfigured
     {

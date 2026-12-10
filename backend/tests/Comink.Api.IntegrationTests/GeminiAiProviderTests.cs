@@ -394,4 +394,58 @@ public class GeminiAiProviderTests
         Assert.EndsWith("/v1beta/models", handler.Requests[2].RequestUri!.ToString());
         Assert.Contains("/models/gemini-2.5-flash:generateContent", handler.Requests[3].RequestUri!.ToString());
     }
+
+    [Fact]
+    public async Task ChatWithUsageAsync_Tat_thinkingBudget_cho_gemini_2_5_flash_va_bo_qua_voi_2_0_flash()
+    {
+        const string okJson = """
+        {
+          "candidates": [
+            {
+              "content": {
+                "parts": [{ "text": "OK" }]
+              }
+            }
+          ]
+        }
+        """;
+
+        var handler25 = new RecordingHttpHandler((_, _) =>
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(okJson) });
+        using var client25 = new HttpClient(handler25);
+
+        var provider25 = new GeminiAiProvider(
+            new StubHttpClientFactory(client25),
+            Options.Create(new AiProviderOptions
+            {
+                ApiKey = "AQ.ThinkingTest25",
+                Model = "gemini-2.5-flash"
+            }),
+            NullLogger<GeminiAiProvider>.Instance);
+
+        await provider25.ChatWithUsageAsync([new AiChatMessage(AiRole.User, "Hi")]);
+
+        using var doc25 = JsonDocument.Parse(handler25.RequestBodies[0]!);
+        Assert.Equal(
+            0,
+            doc25.RootElement.GetProperty("generationConfig").GetProperty("thinkingConfig").GetProperty("thinkingBudget").GetInt32());
+
+        var handler20 = new RecordingHttpHandler((_, _) =>
+            new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(okJson) });
+        using var client20 = new HttpClient(handler20);
+
+        var provider20 = new GeminiAiProvider(
+            new StubHttpClientFactory(client20),
+            Options.Create(new AiProviderOptions
+            {
+                ApiKey = "AQ.ThinkingTest20",
+                Model = "gemini-2.0-flash"
+            }),
+            NullLogger<GeminiAiProvider>.Instance);
+
+        await provider20.ChatWithUsageAsync([new AiChatMessage(AiRole.User, "Hi")]);
+
+        using var doc20 = JsonDocument.Parse(handler20.RequestBodies[0]!);
+        Assert.False(doc20.RootElement.TryGetProperty("generationConfig", out _));
+    }
 }
