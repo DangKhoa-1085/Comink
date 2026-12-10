@@ -966,7 +966,7 @@
     "MODERATION_KEYWORD_EXISTS": "Từ khóa kiểm duyệt này đã tồn tại.",
     "MODERATION_KEYWORD_NOT_FOUND": "Không tìm thấy từ khóa kiểm duyệt.",
     "CONTENT_BLOCKED_BY_MODERATION": "Nội dung chứa từ ngữ bị chặn theo quy định cộng đồng.",
-    "AI_PROVIDER_UNAVAILABLE": "Dịch vụ AI hiện chưa sẵn sàng. Kiểm tra cấu hình Gemini API key trên máy chủ và thử lại.",
+    "AI_PROVIDER_UNAVAILABLE": "Máy chủ AI đang quá tải tạm thời hoặc chưa sẵn sàng. Vui lòng thử lại sau vài giây.",
     "AI_DAILY_QUOTA_EXCEEDED": "Bạn đã dùng hết lượt gọi AI miễn phí hôm nay. Vui lòng quay lại vào ngày mai.",
     "AI_CONVERSATION_NOT_FOUND": "Không tìm thấy phiên trò chuyện AI.",
     "AI_NO_MESSAGES_TO_SUMMARIZE": "Cuộc trò chuyện chưa có đủ tin nhắn văn bản để tóm tắt.",
