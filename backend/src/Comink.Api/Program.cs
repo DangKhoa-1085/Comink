@@ -298,7 +298,19 @@ try
             .GetRequiredService<ILoggerFactory>()
             .CreateLogger("Email");
 
-        if (emailOptions.UseResendHttp)
+        if (emailOptions.UseAppsScript)
+        {
+            var secretConfigured = !string.IsNullOrWhiteSpace(emailOptions.AppsScriptSecret);
+            emailLogger.LogInformation(
+                "Email: BẬT qua Google Apps Script Web App (secretConfigured={SecretConfigured})",
+                secretConfigured);
+            if (!secretConfigured)
+            {
+                emailLogger.LogWarning(
+                    "Email: Thiếu Email__AppsScriptSecret — nên cấu hình secret khớp với Apps Script để chống spam.");
+            }
+        }
+        else if (emailOptions.UseResendHttp)
         {
             emailLogger.LogInformation(
                 "Email: BẬT qua Resend HTTPS API (from={From})",
@@ -315,7 +327,7 @@ try
         else
         {
             emailLogger.LogWarning(
-                "Email: TẮT — chưa cấu hình Email__ResendApiKey hoặc Email__Host; email xác minh và đặt lại mật khẩu sẽ bị bỏ qua.");
+                "Email: TẮT — chưa cấu hình Email__AppsScriptUrl, Email__ResendApiKey hoặc Email__Host; email xác minh và đặt lại mật khẩu sẽ bị bỏ qua.");
         }
     }
 

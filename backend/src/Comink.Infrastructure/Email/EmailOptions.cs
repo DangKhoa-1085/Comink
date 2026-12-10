@@ -6,8 +6,14 @@ public class EmailOptions
 {
     public const string SectionName = "Email";
 
-    /// <summary>Tùy chọn chọn kênh: <c>Resend</c> hoặc <c>Smtp</c>; bỏ trống sẽ tự chọn theo API key.</summary>
+    /// <summary>Tùy chọn chọn kênh: <c>AppsScript</c>, <c>Resend</c> hoặc <c>Smtp</c>; bỏ trống sẽ tự chọn theo cấu hình.</summary>
     public string? Provider { get; set; }
+
+    /// <summary>URL Web App của Google Apps Script (<c>https://script.google.com/macros/s/.../exec</c>).</summary>
+    public string? AppsScriptUrl { get; set; }
+
+    /// <summary>Mã bí mật chia sẻ giữa backend và Google Apps Script để chống spam công khai.</summary>
+    public string? AppsScriptSecret { get; set; }
 
     /// <summary>API key của Resend để gửi qua HTTPS cổng 443 (khuyên dùng trên Railway).</summary>
     public string? ResendApiKey { get; set; }
@@ -51,8 +57,15 @@ public class EmailOptions
         }
     }
 
+    /// <summary><c>true</c> nếu nên gửi qua Google Apps Script Web App cổng 443 (ưu tiên cao nhất khi không ép kênh khác).</summary>
+    public bool UseAppsScript =>
+        !string.Equals(Provider?.Trim(), "Smtp", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(Provider?.Trim(), "Resend", StringComparison.OrdinalIgnoreCase) &&
+        !string.IsNullOrWhiteSpace(AppsScriptUrl);
+
     /// <summary><c>true</c> nếu nên gửi qua Resend HTTPS API cổng 443 thay vì SMTP.</summary>
     public bool UseResendHttp =>
         !string.Equals(Provider?.Trim(), "Smtp", StringComparison.OrdinalIgnoreCase) &&
+        !string.Equals(Provider?.Trim(), "AppsScript", StringComparison.OrdinalIgnoreCase) &&
         !string.IsNullOrWhiteSpace(EffectiveResendApiKey);
 }

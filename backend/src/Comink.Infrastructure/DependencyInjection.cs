@@ -192,6 +192,10 @@ public static class DependencyInjection
         }
         services.AddSingleton(authOptions);
         services.Configure<EmailOptions>(configuration.GetSection(EmailOptions.SectionName));
+        services.AddHttpClient(AppsScriptEmailSender.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(25);
+        });
         services.AddHttpClient(ResendHttpEmailSender.HttpClientName, client =>
         {
             client.Timeout = TimeSpan.FromSeconds(15);
@@ -199,6 +203,11 @@ public static class DependencyInjection
         services.AddScoped<IEmailSender>(sp =>
         {
             var emailOptions = sp.GetRequiredService<IOptions<EmailOptions>>().Value;
+            if (emailOptions.UseAppsScript)
+            {
+                return ActivatorUtilities.CreateInstance<AppsScriptEmailSender>(sp);
+            }
+
             return emailOptions.UseResendHttp
                 ? ActivatorUtilities.CreateInstance<ResendHttpEmailSender>(sp)
                 : ActivatorUtilities.CreateInstance<SmtpEmailSender>(sp);
