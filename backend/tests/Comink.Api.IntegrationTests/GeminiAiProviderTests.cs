@@ -326,4 +326,72 @@ public class GeminiAiProviderTests
         Assert.Equal("image/png", parts[1].GetProperty("inlineData").GetProperty("mimeType").GetString());
         Assert.Equal(Convert.ToBase64String(sampleBytes), parts[1].GetProperty("inlineData").GetProperty("data").GetString());
     }
+
+    [Fact]
+    public async Task ChatWithUsageAsync_Tu_dong_thu_lai_va_fallback_khi_model_qua_tai_503()
+    {
+        const string modelsListJson = """
+        {
+          "models": [
+            { "name": "models/gemini-2.5-flash-lite", "supportedGenerationMethods": ["generateContent"] },
+            { "name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"] }
+          ]
+        }
+        """;
+
+        const string okJson = """
+        {
+          "candidates": [
+            {
+              "content": {
+                "parts": [{ "text": "Phản hồi từ model dự phòng khi 503!" }]
+              }
+            }
+          ]
+        }
+        """;
+
+        var handler = new RecordingHttpHandler((req, _) =>
+        {
+            var url = req.RequestUri!.ToString();
+            if (url.EndsWith("/v1beta/models", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(modelsListJson) };
+            }
+
+            if (url.Contains("/models/gemini-2.5-flash-lite:", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                {
+                    Content = new StringContent("{\"error\":{\"message\":\"This model is currently experiencing high demand.\"}}")
+                };
+            }
+
+            if (url.Contains("/models/gemini-2.5-flash:", StringComparison.Ordinal))
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(okJson) };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+        });
+        using var httpClient = new HttpClient(handler);
+
+        var provider = new GeminiAiProvider(
+            new StubHttpClientFactory(httpClient),
+            Options.Create(new AiProviderOptions
+            {
+                ApiKey = "AQ.Overload503TestKey",
+                Model = "gemini-2.5-flash-lite"
+            }),
+            NullLogger<GeminiAiProvider>.Instance);
+
+        var result = await provider.ChatWithUsageAsync([new AiChatMessage(AiRole.User, "Xin chào")]);
+
+        Assert.Equal("Phản hồi từ model dự phòng khi 503!", result.Content);
+        Assert.Equal(4, handler.Requests.Count);
+        Assert.Contains("/models/gemini-2.5-flash-lite:generateContent", handler.Requests[0].RequestUri!.ToString());
+        Assert.Contains("/models/gemini-2.5-flash-lite:generateContent", handler.Requests[1].RequestUri!.ToString());
+        Assert.EndsWith("/v1beta/models", handler.Requests[2].RequestUri!.ToString());
+        Assert.Contains("/models/gemini-2.5-flash:generateContent", handler.Requests[3].RequestUri!.ToString());
+    }
 }

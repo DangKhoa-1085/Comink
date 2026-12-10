@@ -971,7 +971,7 @@
     "MODERATION_KEYWORD_EXISTS": "This moderation keyword already exists.",
     "MODERATION_KEYWORD_NOT_FOUND": "Moderation keyword not found.",
     "CONTENT_BLOCKED_BY_MODERATION": "Your content contains restricted words under community guidelines.",
-    "AI_PROVIDER_UNAVAILABLE": "AI service is currently unavailable. Check the server Gemini API key configuration and try again.",
+    "AI_PROVIDER_UNAVAILABLE": "AI service is temporarily busy or unavailable. Please try again in a few seconds.",
     "AI_DAILY_QUOTA_EXCEEDED": "You have reached your daily AI usage limit. Please try again tomorrow.",
     "AI_CONVERSATION_NOT_FOUND": "AI conversation not found.",
     "AI_NO_MESSAGES_TO_SUMMARIZE": "There are not enough text messages in this conversation to summarize.",

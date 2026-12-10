@@ -24,11 +24,13 @@ public partial class GeminiAiProvider : IAiProvider
     public const string HttpClientName = "GeminiAi";
     private const string DefaultBaseUrl = "https://generativelanguage.googleapis.com";
     private const int MaxFallbackAttempts = 4;
+    private const int MaxOverloadFallbackAttempts = 3;
 
     private static readonly string[] DefaultFallbackAliases =
     [
-        "gemini-flash-latest",
         "gemini-2.5-flash-lite",
+        "gemini-flash-latest",
+        "gemini-2.5-flash",
         "gemini-2.0-flash"
     ];
 
@@ -197,6 +199,58 @@ public partial class GeminiAiProvider : IAiProvider
             }
         }
 
+        if (!result.IsSuccess && result.StatusCode == HttpStatusCode.ServiceUnavailable)
+        {
+            await Task.Delay(400, cancellationToken);
+
+            var primaryModel = activeModel;
+            result = await SendGenerateContentAsync(
+                client,
+                BuildGenerateEndpoint(baseUrl, primaryModel, useVertexExpress),
+                apiKey,
+                payload,
+                cancellationToken);
+
+            if (!result.IsSuccess && result.StatusCode == HttpStatusCode.ServiceUnavailable && !useVertexExpress)
+            {
+                var candidates = await DiscoverFallbackModelsAsync(
+                    client,
+                    baseUrl,
+                    apiKey,
+                    primaryModel,
+                    configuredModel,
+                    cancellationToken);
+
+                foreach (var candidate in candidates.Take(MaxOverloadFallbackAttempts))
+                {
+                    var attempt = await SendGenerateContentAsync(
+                        client,
+                        BuildGenerateEndpoint(baseUrl, candidate, useVertexExpress: false),
+                        apiKey,
+                        payload,
+                        cancellationToken);
+
+                    activeModel = candidate;
+                    result = attempt;
+
+                    if (attempt.IsSuccess)
+                    {
+                        _logger.LogInformation(
+                            "Model {PrimaryModel} đang quá tải (503), đã tạm dùng {FallbackModel}",
+                            primaryModel,
+                            candidate);
+                        break;
+                    }
+
+                    if (attempt.StatusCode != HttpStatusCode.ServiceUnavailable &&
+                        attempt.StatusCode != HttpStatusCode.NotFound)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+
         if (!result.IsSuccess)
         {
             var snippet = result.Body.Length <= 400 ? result.Body : result.Body[..400];
@@ -208,8 +262,8 @@ public partial class GeminiAiProvider : IAiProvider
 
             var detail = TryExtractErrorMessage(result.Body);
             var message = string.IsNullOrEmpty(detail)
-                ? $"Gemini API request failed with status {(int)result.StatusCode}."
-                : $"Gemini API request failed with status {(int)result.StatusCode}: {detail}";
+                ? $"Gemini API request failed with status {(int)result.StatusCode} (model={activeModel})."
+                : $"Gemini API request failed with status {(int)result.StatusCode} (model={activeModel}): {detail}";
 
             throw new HttpRequestException(
                 message,
