@@ -108,6 +108,35 @@ body {
   }
 }
 
+@keyframes comink-radar {
+  0% {
+    transform: scale(0.55);
+    opacity: 0.65;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+@keyframes comink-float {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes comink-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .animate-comink-wave {
   transform-origin: bottom;
   animation: comink-wave 1.15s ease-in-out infinite;
@@ -117,9 +146,24 @@ body {
   animation: comink-orbit 4.5s ease-in-out infinite;
 }
 
+.animate-comink-radar {
+  animation: comink-radar 2.8s ease-out infinite;
+}
+
+.animate-comink-float {
+  animation: comink-float 4.4s ease-in-out infinite;
+}
+
+.animate-comink-spin-slow {
+  animation: comink-spin-slow 28s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-comink-wave,
-  .animate-comink-orbit {
+  .animate-comink-orbit,
+  .animate-comink-radar,
+  .animate-comink-float,
+  .animate-comink-spin-slow {
     animation: none;
   }
 }
