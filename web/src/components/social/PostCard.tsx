@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, Globe2, Lock, MessageCircle, MoreHorizontal, Pencil, Play, Repeat2, Share2, ThumbsUp, Trash2, Users } from 'lucide-react'
+import { Download, Flag, Globe2, Lock, MessageCircle, MoreHorizontal, Pencil, Play, Repeat2, Share2, ThumbsUp, Trash2, Users } from 'lucide-react'
 import { commentsApi } from '../../api/comments'
 import { postsApi } from '../../api/posts'
 import type { Comment, MediaItem, Post, Visibility } from '../../api/types'
+import { useAuthStore } from '../../stores/authStore'
+import { ReportModal } from './ReportModal'
 import { Button } from '../ui/Button'
 import { Alert, Spinner } from '../ui/Feedback'
 import { Avatar } from './Avatar'
@@ -31,6 +33,7 @@ export function PostCard({ post, onChange }: { post: Post; onChange: () => void 
   const [showComments, setShowComments] = useState(false)
   const [editing, setEditing] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [reportingPost, setReportingPost] = useState(false)
   const [draft, setDraft] = useState(post.content ?? '')
   const [draftVisibility, setDraftVisibility] = useState<Visibility>(post.visibility)
   const menuRef = useRef<HTMLDivElement | null>(null)
@@ -137,56 +140,71 @@ export function PostCard({ post, onChange }: { post: Post; onChange: () => void 
             />
           </p>
         </div>
-        {post.isMine && (
-          <div ref={menuRef} className="relative">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setMenuOpen((value) => !value)}
-              aria-label={t('social.post_options')}
-              aria-expanded={menuOpen}
-              title={t('social.post_options')}
+        <div ref={menuRef} className="relative">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setMenuOpen((value) => !value)}
+            aria-label={t('social.post_options')}
+            aria-expanded={menuOpen}
+            title={t('social.post_options')}
+          >
+            <MoreHorizontal className="h-4 w-4 text-slate-500 dark:text-slate-400" />
+          </Button>
+          {menuOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 z-20 mt-1 w-44 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-[#1A2234]"
             >
-              <MoreHorizontal className="h-4 w-4 text-slate-500 dark:text-slate-400" />
-            </Button>
-            {menuOpen && (
-              <div
-                role="menu"
-                className="absolute right-0 z-20 mt-1 w-44 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg dark:border-slate-700 dark:bg-[#1A2234]"
-              >
+              {post.isMine ? (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      setDraft(post.content ?? '')
+                      setDraftVisibility(post.visibility)
+                      setEditing(true)
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    <span>{t('social.edit_post')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      if (window.confirm(t('social.confirm_delete_post'))) {
+                        deleteMutation.mutate()
+                      }
+                    }}
+                    disabled={deleteMutation.isPending}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>{t('social.delete_post')}</span>
+                  </button>
+                </>
+              ) : (
                 <button
                   type="button"
                   role="menuitem"
                   onClick={() => {
                     setMenuOpen(false)
-                    setDraft(post.content ?? '')
-                    setDraftVisibility(post.visibility)
-                    setEditing(true)
+                    setReportingPost(true)
                   }}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-rose-600 transition-colors hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
                 >
-                  <Pencil className="h-3.5 w-3.5" />
-                  <span>{t('social.edit_post')}</span>
+                  <Flag className="h-3.5 w-3.5" />
+                  <span>{t('report.report_post')}</span>
                 </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false)
-                    if (window.confirm(t('social.confirm_delete_post'))) {
-                      deleteMutation.mutate()
-                    }
-                  }}
-                  disabled={deleteMutation.isPending}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium text-rose-600 transition-colors hover:bg-rose-50 disabled:opacity-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>{t('social.delete_post')}</span>
-                </button>
-              </div>
-            )}
-          </div>
-        )}
+              )}
+            </div>
+          )}
+        </div>
       </header>
 
       {editing ? (
@@ -307,6 +325,15 @@ export function PostCard({ post, onChange }: { post: Post; onChange: () => void 
           }}
         />
       )}
+
+      {reportingPost && (
+        <ReportModal
+          targetType="Post"
+          targetId={post.id}
+          targetLabel={post.author.displayName}
+          onClose={() => setReportingPost(false)}
+        />
+      )}
     </article>
   )
 }
@@ -394,7 +421,9 @@ function CommentItem({
   onReply: () => void
 }) {
   const { t, i18n } = useTranslation()
+  const currentUserId = useAuthStore((state) => state.user?.id)
   const [showReplies, setShowReplies] = useState(false)
+  const [reportingComment, setReportingComment] = useState(false)
 
   const repliesQuery = useQuery({
     queryKey: ['replies', comment.id],
@@ -438,6 +467,11 @@ function CommentItem({
             <button type="button" className="hover:text-rose-600" onClick={() => deleteMutation.mutate()}>
               {t('social.delete_comment')}
             </button>
+            {comment.author.id !== currentUserId && (
+              <button type="button" className="hover:text-amber-600" onClick={() => setReportingComment(true)}>
+                {t('report.report_short')}
+              </button>
+            )}
             {comment.replyCount > 0 && (
               <button type="button" className="hover:text-sky-600" onClick={() => setShowReplies((v) => !v)}>
                 {t('social.view_replies', { count: comment.replyCount })}
@@ -467,6 +501,14 @@ function CommentItem({
                 ))
               )}
             </ul>
+          )}
+          {reportingComment && (
+            <ReportModal
+              targetType="Comment"
+              targetId={comment.id}
+              targetLabel={comment.author.displayName}
+              onClose={() => setReportingComment(false)}
+            />
           )}
         </div>
       </div>

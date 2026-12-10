@@ -1,4 +1,5 @@
 // Nghiệp vụ bài viết và bảng tin (docs/05_api_contract.md mục 7.4).
+using Comink.Application.Admin.Abstractions;
 using Comink.Application.Common;
 using Comink.Application.Common.Interfaces;
 using Comink.Application.Social.Abstractions;
@@ -17,11 +18,16 @@ public class PostService : IPostService
 {
     private readonly ApplicationDbContext _db;
     private readonly ISpamProtectionService? _spamProtection;
+    private readonly IContentModerationService? _moderation;
 
-    public PostService(ApplicationDbContext db, ISpamProtectionService? spamProtection = null)
+    public PostService(
+        ApplicationDbContext db,
+        ISpamProtectionService? spamProtection = null,
+        IContentModerationService? moderation = null)
     {
         _db = db;
         _spamProtection = spamProtection;
+        _moderation = moderation;
     }
 
     /// <inheritdoc />
@@ -72,6 +78,16 @@ public class PostService : IPostService
             await _spamProtection.IsDuplicateSpamAsync(currentUserId, "post", content, cancellationToken))
         {
             return OperationResult<PostDto>.Failure(ErrorCodes.SpamDetected);
+        }
+
+        ContentModerationEvaluation? moderationResult = null;
+        if (content is not null && _moderation is not null)
+        {
+            moderationResult = await _moderation.EvaluateAsync(content, cancellationToken);
+            if (moderationResult.IsBlocked)
+            {
+                return OperationResult<PostDto>.Failure(ErrorCodes.ContentBlockedByModeration);
+            }
         }
 
         if (mediaIds.Count > 0)
@@ -132,6 +148,16 @@ public class PostService : IPostService
 
         await _db.SaveChangesAsync(cancellationToken);
 
+        if (moderationResult is { IsFlagged: true } && _moderation is not null)
+        {
+            await _moderation.CreateAutoFlagReportAsync(
+                ReportTargetType.Post,
+                post.Id,
+                currentUserId,
+                moderationResult.MatchedKeywords,
+                cancellationToken);
+        }
+
         return await GetByIdAsync(currentUserId, post.Id, cancellationToken);
     }
 
@@ -180,6 +206,7 @@ public class PostService : IPostService
             post.Visibility = parsed.Value;
         }
 
+        ContentModerationEvaluation? moderationResult = null;
         if (request.Content is not null)
         {
             var content = string.IsNullOrWhiteSpace(request.Content) ? null : request.Content.Trim();
@@ -191,12 +218,30 @@ public class PostService : IPostService
                     return OperationResult<PostDto>.Failure(ErrorCodes.PostContentRequired);
                 }
             }
+            else if (_moderation is not null)
+            {
+                moderationResult = await _moderation.EvaluateAsync(content, cancellationToken);
+                if (moderationResult.IsBlocked)
+                {
+                    return OperationResult<PostDto>.Failure(ErrorCodes.ContentBlockedByModeration);
+                }
+            }
 
             post.Content = content;
         }
 
         post.UpdatedAt = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
+
+        if (moderationResult is { IsFlagged: true } && _moderation is not null)
+        {
+            await _moderation.CreateAutoFlagReportAsync(
+                ReportTargetType.Post,
+                post.Id,
+                currentUserId,
+                moderationResult.MatchedKeywords,
+                cancellationToken);
+        }
 
         return await GetByIdAsync(currentUserId, post.Id, cancellationToken);
     }

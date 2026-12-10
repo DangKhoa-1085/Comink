@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { Lock, Search, ShieldCheck, Unlock, Users } from 'lucide-react'
+import { Lock, Search, Unlock, Users } from 'lucide-react'
 import { adminApi } from '../api/admin'
 import type { AdminUserSummary } from '../api/types'
 import { AccountStatusDialog } from '../components/admin/AccountStatusDialog'
@@ -14,13 +14,15 @@ import { Alert, Card, Spinner } from '../components/ui/Feedback'
 
 const PAGE_SIZE = 10
 
-/** Trang quản trị: danh sách tài khoản, tìm kiếm, phân trang con trỏ, khóa/mở khóa (GĐ 5). */
+/**
+ * Trang quản trị tài khoản: tìm kiếm, phân trang con trỏ, khóa/mở khóa (GĐ 5).
+ * Gộp tên hiển thị + @username và cắt ngắn email dài có tooltip để bảng không tràn ngang,
+ * giữ badge trạng thái và nút thao tác luôn nằm trên 1 dòng.
+ */
 export function AdminUsersPage() {
-  const { t } = useTranslation()
-  // `searchInput` là giá trị đang gõ; `search` là giá trị đã chốt để gọi API.
+  const { t, i18n } = useTranslation()
   const [searchInput, setSearchInput] = useState('')
   const [search, setSearch] = useState('')
-  // Tài khoản đang mở hộp thoại khóa/mở khóa (null = đóng).
   const [dialogUser, setDialogUser] = useState<AdminUserSummary | null>(null)
   const currentUserId = useAuthStore((state) => state.user?.id)
 
@@ -58,36 +60,24 @@ export function AdminUsersPage() {
       : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
-      <div className="flex items-center gap-3">
-        <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300">
-          <ShieldCheck className="h-5 w-5" />
-        </span>
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-            {t('admin.title')}
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">{t('admin.subtitle')}</p>
-        </div>
-      </div>
-
+    <div className="space-y-5">
       {!isLoading && !isError && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <Card className="p-4">
             <p className="text-xs text-slate-500 dark:text-slate-400">{t('admin.stat_shown')}</p>
-            <p className="mt-1 text-2xl font-bold text-slate-900 dark:text-slate-100">
+            <p className="mt-1 text-2xl font-bold tabular-nums text-slate-900 dark:text-slate-100">
               {users.length}
             </p>
           </Card>
           <Card className="p-4">
             <p className="text-xs text-slate-500 dark:text-slate-400">{t('admin.stat_active')}</p>
-            <p className="mt-1 text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+            <p className="mt-1 text-2xl font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
               {activeCount}
             </p>
           </Card>
           <Card className="p-4">
             <p className="text-xs text-slate-500 dark:text-slate-400">{t('admin.stat_locked')}</p>
-            <p className="mt-1 text-2xl font-bold text-rose-600 dark:text-rose-400">
+            <p className="mt-1 text-2xl font-bold tabular-nums text-rose-600 dark:text-rose-400">
               {lockedCount}
             </p>
           </Card>
@@ -107,7 +97,7 @@ export function AdminUsersPage() {
           placeholder={t('admin.search_placeholder')}
           aria-label={t('common.search')}
         />
-        <Button type="submit" variant="outline">
+        <Button type="submit" variant="outline" className="shrink-0 whitespace-nowrap">
           <Search className="h-4 w-4" />
           {t('common.search')}
         </Button>
@@ -132,7 +122,6 @@ export function AdminUsersPage() {
         </Alert>
       )}
 
-      {/* Trạng thái rỗng */}
       {!isLoading && !isError && users.length === 0 && (
         <Card className="flex flex-col items-center gap-2 py-12 text-center text-slate-500">
           <Users className="h-8 w-8 text-slate-300" />
@@ -143,51 +132,89 @@ export function AdminUsersPage() {
       {users.length > 0 && (
         <Card className="overflow-hidden p-0">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[720px] table-fixed text-sm">
+              <colgroup>
+                <col className="w-[26%]" />
+                <col className="w-[28%]" />
+                <col className="w-[18%]" />
+                <col className="w-[14%]" />
+                <col className="w-[14%]" />
+              </colgroup>
               <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-950/60">
                 <tr>
-                  <th className="px-4 py-3 font-medium">{t('admin.user')}</th>
-                  <th className="px-4 py-3 font-medium">{t('admin.email')}</th>
-                  <th className="px-4 py-3 font-medium">{t('admin.display_name')}</th>
-                  <th className="px-4 py-3 font-medium">{t('admin.status')}</th>
-                  <th className="px-4 py-3 font-medium">{t('admin.created_at')}</th>
-                  <th className="px-4 py-3 text-right font-medium">{t('admin.actions')}</th>
+                  <th className="px-4 py-3 font-semibold">{t('admin.user')}</th>
+                  <th className="px-4 py-3 font-semibold">{t('admin.email')}</th>
+                  <th className="px-4 py-3 font-semibold whitespace-nowrap">{t('admin.status')}</th>
+                  <th className="px-4 py-3 font-semibold whitespace-nowrap">{t('admin.created_at')}</th>
+                  <th className="px-4 py-3 text-right font-semibold whitespace-nowrap">{t('admin.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {users.map((user) => (
                   <tr key={user.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <td className="px-4 py-3 font-medium">@{user.userName}</td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{user.email}</td>
-                    <td className="px-4 py-3 text-slate-600 dark:text-slate-300">{user.displayName}</td>
-                    <td className="px-4 py-3">
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${statusClass(user.accountStatus)}`}>
+                    <td className="px-4 py-3 align-middle">
+                      <p
+                        className="truncate font-semibold text-slate-900 dark:text-slate-100"
+                        title={user.displayName}
+                      >
+                        {user.displayName}
+                      </p>
+                      <p
+                        className="truncate text-xs text-slate-500 dark:text-slate-400"
+                        title={`@${user.userName}`}
+                      >
+                        @{user.userName}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3 align-middle">
+                      <p
+                        className="truncate text-slate-600 dark:text-slate-300"
+                        title={user.email}
+                      >
+                        {user.email}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3 align-middle">
+                      <span
+                        className={`inline-flex items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ${statusClass(user.accountStatus)}`}
+                      >
                         {statusLabel(user.accountStatus)}
                       </span>
                       {/* Lý do khóa chỉ admin thấy (hợp đồng API mục 4). */}
                       {user.accountStatus === 'Locked' && user.lockedReason && (
-                        <p className="mt-1 max-w-[16rem] truncate text-xs text-slate-500" title={user.lockedReason}>
+                        <p className="mt-1 truncate text-xs text-slate-500" title={user.lockedReason}>
                           {user.lockedReason}
                         </p>
                       )}
                     </td>
-                    <td className="px-4 py-3 text-slate-500">
-                      {new Date(user.createdAt).toLocaleDateString()}
+                    <td className="whitespace-nowrap px-4 py-3 align-middle text-xs tabular-nums text-slate-500 dark:text-slate-400">
+                      {new Date(user.createdAt).toLocaleDateString(
+                        i18n.language === 'vi' ? 'vi-VN' : 'en-US',
+                      )}
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="whitespace-nowrap px-4 py-3 text-right align-middle">
                       {user.id === currentUserId ? (
-                        // Roadmap GĐ 5 #5: admin không tự khóa được chính mình (backend cũng chặn).
                         <span className="text-xs text-slate-400" title={t('admin.cannot_lock_self')}>
                           {t('admin.you')}
                         </span>
                       ) : user.accountStatus === 'Locked' ? (
-                        <Button size="sm" variant="outline" onClick={() => setDialogUser(user)}>
-                          <Unlock className="h-4 w-4" />
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="whitespace-nowrap"
+                          onClick={() => setDialogUser(user)}
+                        >
+                          <Unlock className="h-3.5 w-3.5" />
                           {t('admin.unlock')}
                         </Button>
                       ) : (
-                        <Button size="sm" variant="danger" onClick={() => setDialogUser(user)}>
-                          <Lock className="h-4 w-4" />
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          className="whitespace-nowrap"
+                          onClick={() => setDialogUser(user)}
+                        >
+                          <Lock className="h-3.5 w-3.5" />
                           {t('admin.lock')}
                         </Button>
                       )}

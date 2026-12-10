@@ -126,7 +126,15 @@ public static class ErrorCodes
     public const string LocketNotFriends = "LOCKET_NOT_FRIENDS";
     public const string LocketCannotReplySelf = "LOCKET_CANNOT_REPLY_SELF";
 
-    // --- Quản trị (Giai đoạn 5) — docs/05_api_contract.md mục 4 ---
+    // --- Quản trị (Giai đoạn 5 & GĐ 7 Đợt 2) — docs/05_api_contract.md mục 4 ---
     public const string UserNotFound = "USER_NOT_FOUND";
     public const string AdminCannotLockSelf = "ADMIN_CANNOT_LOCK_SELF";
+    public const string ReportNotFound = "REPORT_NOT_FOUND";
+    public const string ReportAlreadyExists = "REPORT_ALREADY_EXISTS";
+    public const string ReportAlreadyHandled = "REPORT_ALREADY_HANDLED";
+    public const string ReportCannotReportSelf = "REPORT_CANNOT_REPORT_SELF";
+    public const string ReportTargetNotFound = "REPORT_TARGET_NOT_FOUND";
+    public const string ModerationKeywordExists = "MODERATION_KEYWORD_EXISTS";
+    public const string ModerationKeywordNotFound = "MODERATION_KEYWORD_NOT_FOUND";
+    public const string ContentBlockedByModeration = "CONTENT_BLOCKED_BY_MODERATION";
 }

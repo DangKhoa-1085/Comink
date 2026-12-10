@@ -60,6 +60,12 @@ public class ApplicationDbContext : IdentityDbContext<
     public DbSet<UserDevice> UserDevices => Set<UserDevice>();
     public DbSet<Notification> Notifications => Set<Notification>();
 
+    // --- Quản trị & Kiểm duyệt nâng cao (Giai đoạn 7 — Ưu tiên 7) ---
+    public DbSet<Report> Reports => Set<Report>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<DailyStat> DailyStats => Set<DailyStat>();
+    public DbSet<BannedKeyword> BannedKeywords => Set<BannedKeyword>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);

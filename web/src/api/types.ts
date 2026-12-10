@@ -382,3 +382,111 @@ export interface AlbumDetail {
   updatedAt: string
   items: AlbumItem[]
 }
+
+/** Số liệu tổng quan trên Dashboard quản trị (Đợt 2). */
+export interface AdminOverviewStats {
+  totalUsers: number
+  activeUsers: number
+  lockedUsers: number
+  totalPosts: number
+  hiddenPosts: number
+  totalComments: number
+  hiddenComments: number
+  pendingReports: number
+  totalMessages: number
+  totalCalls: number
+  activeKeywords: number
+}
+
+export interface DailyStat {
+  statDate: string
+  newUsers: number
+  activeUsers: number
+  newPosts: number
+  newComments: number
+  newMessages: number
+  callsCount: number
+  reportsCount: number
+}
+
+export interface AdminDashboard {
+  overview: AdminOverviewStats
+  dailyStats: DailyStat[]
+}
+
+export interface AdminAuthor {
+  id: string
+  userName: string
+  displayName: string
+  accountStatus: string
+}
+
+export interface AdminPostItem {
+  id: string
+  author: AdminAuthor
+  content: string | null
+  visibility: Visibility
+  status: 'Active' | 'Hidden'
+  mediaCount: number
+  likeCount: number
+  commentCount: number
+  reportCount: number
+  createdAt: string
+  updatedAt: string | null
+}
+
+export interface AdminCommentItem {
+  id: string
+  postId: string
+  parentCommentId: string | null
+  author: AdminAuthor
+  content: string
+  status: 'Active' | 'Hidden'
+  replyCount: number
+  reportCount: number
+  createdAt: string
+}
+
+export type ReportTargetType = 'Post' | 'Comment' | 'Message' | 'User'
+export type ReportReason = 'Spam' | 'Harassment' | 'Inappropriate' | 'Misinformation' | 'Other'
+export type ReportStatus = 'Pending' | 'Resolved' | 'Dismissed'
+export type ReportResolutionDecision = 'Resolve' | 'Dismiss'
+export type ReportContentAction = 'None' | 'HideContent' | 'DeleteContent' | 'LockUser'
+export type KeywordAction = 'Flag' | 'Block'
+
+export interface AdminReportItem {
+  id: string
+  reporter: AdminAuthor
+  targetType: ReportTargetType
+  targetId: string
+  targetOwner: AdminAuthor | null
+  targetPreview: string | null
+  targetStatus: string | null
+  reason: ReportReason
+  description: string | null
+  status: ReportStatus
+  handler: AdminAuthor | null
+  handledAt: string | null
+  resolutionNote: string | null
+  createdAt: string
+}
+
+export interface AdminAuditLog {
+  id: string
+  admin: AdminAuthor
+  action: string
+  targetType: string | null
+  targetId: string | null
+  details: string | null
+  ipAddress: string | null
+  createdAt: string
+}
+
+export interface BannedKeyword {
+  id: string
+  keyword: string
+  action: KeywordAction
+  creator: AdminAuthor | null
+  createdAt: string
+}
+
