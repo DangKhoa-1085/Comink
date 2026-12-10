@@ -293,6 +293,136 @@ namespace Comink.Infrastructure.Persistence.Migrations
                     b.ToTable("user_settings", (string)null);
                 });
 
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.AiConversation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ai_conversations");
+
+                    b.HasIndex("UserId", "UpdatedAt")
+                        .HasDatabaseName("ix_ai_conversations_user_id_updated_at");
+
+                    b.ToTable("ai_conversations", (string)null);
+                });
+
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.AiMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AiConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("ai_conversation_id");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("content");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("role");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ai_messages");
+
+                    b.HasIndex("AiConversationId", "CreatedAt")
+                        .HasDatabaseName("ix_ai_messages_ai_conversation_id_created_at");
+
+                    b.ToTable("ai_messages", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_messages_role", "role IN ('User', 'Assistant')");
+                        });
+                });
+
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.AiUsageLog", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Feature")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("feature");
+
+                    b.Property<int?>("InputTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("input_tokens");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("model");
+
+                    b.Property<int?>("OutputTokens")
+                        .HasColumnType("integer")
+                        .HasColumnName("output_tokens");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ai_usage_logs");
+
+                    b.HasIndex("UserId", "CreatedAt")
+                        .HasDatabaseName("ix_ai_usage_logs_user_id_created_at");
+
+                    b.ToTable("ai_usage_logs", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_usage_logs_feature", "feature IN ('Chatbot', 'WritingAssist', 'Summarize')");
+
+                            t.HasCheckConstraint("ck_ai_usage_logs_status", "status IN ('Success', 'Failed', 'RateLimited')");
+                        });
+                });
+
             modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.Album", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1962,6 +2092,42 @@ namespace Comink.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.AiConversation", b =>
+                {
+                    b.HasOne("Comink.Infrastructure.Identity.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_ai_conversations_users_user_id");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.AiMessage", b =>
+                {
+                    b.HasOne("Comink.Infrastructure.Persistence.Entities.AiConversation", "Conversation")
+                        .WithMany("Messages")
+                        .HasForeignKey("AiConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_ai_messages_ai_conversations_ai_conversation_id");
+
+                    b.Navigation("Conversation");
+                });
+
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.AiUsageLog", b =>
+                {
+                    b.HasOne("Comink.Infrastructure.Identity.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_ai_usage_logs_users_user_id");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.Album", b =>
                 {
                     b.HasOne("Comink.Infrastructure.Persistence.Entities.MediaAsset", "CoverMedia")
@@ -2599,6 +2765,11 @@ namespace Comink.Infrastructure.Persistence.Migrations
                     b.Navigation("RefreshTokens");
 
                     b.Navigation("Settings");
+                });
+
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.AiConversation", b =>
+                {
+                    b.Navigation("Messages");
                 });
 
             modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.Album", b =>

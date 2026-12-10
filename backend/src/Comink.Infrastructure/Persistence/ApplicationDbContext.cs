@@ -66,6 +66,11 @@ public class ApplicationDbContext : IdentityDbContext<
     public DbSet<DailyStat> DailyStats => Set<DailyStat>();
     public DbSet<BannedKeyword> BannedKeywords => Set<BannedKeyword>();
 
+    // --- Trợ lý AI & Nhật ký sử dụng (Giai đoạn 7 — Ưu tiên 8) ---
+    public DbSet<AiConversation> AiConversations => Set<AiConversation>();
+    public DbSet<AiMessage> AiMessages => Set<AiMessage>();
+    public DbSet<AiUsageLog> AiUsageLogs => Set<AiUsageLog>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);

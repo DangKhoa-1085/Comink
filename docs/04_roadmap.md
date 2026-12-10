@@ -220,7 +220,7 @@ Mỗi tính năng NC khi làm xong cần: chạy đúng trên web, có kiểm tr
 | 5 | Mạng xã hội | Hashtag, lưu bài viết, gợi ý bạn bè | - [ ] Mỗi tính năng chạy đúng và có trang xem tương ứng |
 | 6 | Hình ảnh và tệp | Video, tệp tài liệu, xem trước/tải xuống, album, giới hạn dung lượng, quản lý tệp | - [x] Giới hạn dung lượng/định dạng chặn ở cả client và server<br>- [x] Xóa tệp đồng bộ với cloud |
 | 7 | Quản trị | Dashboard, quản lý bài viết/bình luận, báo cáo vi phạm, nhật ký quản trị, thống kê, kiểm duyệt nâng cao | - [x] Luồng báo cáo → xử lý → ghi nhật ký chạy trọn vẹn<br>- [x] Số liệu thống kê khớp dữ liệu thực |
-| 8 | AI | Chatbot, hỗ trợ viết bài, tóm tắt tin nhắn | - [ ] Chỉ bắt đầu khi **các chức năng chính đã ổn định**<br>- [ ] Khóa API chỉ ở backend<br>- [ ] Có giới hạn số lần gọi mỗi ngày<br>- [ ] Tóm tắt chỉ dùng tin nhắn mà người yêu cầu có quyền xem |
+| 8 | AI | Chatbot, hỗ trợ viết bài, tóm tắt tin nhắn | - [x] Chỉ bắt đầu khi **các chức năng chính đã ổn định**<br>- [x] Khóa API chỉ ở backend<br>- [x] Có giới hạn số lần gọi mỗi ngày<br>- [x] Tóm tắt chỉ dùng tin nhắn mà người yêu cầu có quyền xem |
 | 9 | Triển khai | Truy cập từ thiết bị khác trong mạng (HTTPS), Docker image đầy đủ, CI/CD, cấu hình production | - [ ] Web và app thật truy cập được backend qua mạng LAN bằng HTTPS<br>- [ ] Gọi thoại/video hoạt động khi mở từ máy khác<br>- [ ] Pipeline tự build và chạy test<br>- [ ] Tách cấu hình dev/production, không lộ bí mật |
 
 > Khi tiến độ trễ: giữ nguyên các mục ưu tiên 1–4, cắt từ cuối bảng lên (AI và triển khai Internet là phần dễ lùi nhất mà vẫn có đồ án đầy đủ).

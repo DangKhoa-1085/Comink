@@ -19,12 +19,15 @@ import {
   Reply,
   Search,
   Send,
+  Sparkles,
   Users,
   Video,
   X,
 } from 'lucide-react'
+import { aiApi } from '../api/ai'
 import { callsApi, type CallType } from '../api/calls'
 import { blocksApi } from '../api/blocks'
+import type { SummarizeConversationResponse } from '../api/types'
 import {
   conversationsApi,
   type ChatMessage,
@@ -37,6 +40,7 @@ import { mediaApi } from '../api/media'
 import type { MediaResourceType } from '../api/types'
 import { Avatar } from '../components/social/Avatar'
 import { BlockUserConfirmModal } from '../components/social/BlockUserConfirmModal'
+import { AiMarkdownContent } from '../components/ai/AiMarkdownContent'
 import { ConversationListPanel } from '../components/chat/ConversationListPanel'
 import { ConversationMediaPanel } from '../components/chat/ConversationMediaPanel'
 import { ForwardDialog } from '../components/chat/ForwardDialog'
@@ -148,6 +152,10 @@ function ChatPageView() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [groupInfoOpen, setGroupInfoOpen] = useState(false)
   const [confirmingBlock, setConfirmingBlock] = useState(false)
+  const [summaryModalOpen, setSummaryModalOpen] = useState(false)
+  const [summaryData, setSummaryData] = useState<SummarizeConversationResponse | null>(null)
+  const [summaryErrorCode, setSummaryErrorCode] = useState<string | null>(null)
+  const [summarizing, setSummarizing] = useState(false)
   /** Từ khoá đang được tô sáng trong nội dung tin (sau khi mở từ kết quả tìm kiếm). */
   const [searchTerm, setSearchTerm] = useState('')
   const [forwarding, setForwarding] = useState<ChatMessage | null>(null)
@@ -773,6 +781,24 @@ function ChatPageView() {
     onError: showError,
   })
 
+  const openSummary = async () => {
+    if (!conversationId) return
+    setSummaryModalOpen(true)
+    setSummaryErrorCode(null)
+    setSummarizing(true)
+    try {
+      const res = await aiApi.summarizeConversation(conversationId, {
+        messageCount: 30,
+        language: i18n.language,
+      })
+      setSummaryData(res)
+    } catch (error) {
+      setSummaryErrorCode(error instanceof ApiError ? error.code : 'INTERNAL_ERROR')
+    } finally {
+      setSummarizing(false)
+    }
+  }
+
   if (conversationQuery.isLoading) {
     return (
       <div className="flex items-center justify-center gap-2 py-12 text-sm text-slate-500">
@@ -1049,6 +1075,16 @@ function ChatPageView() {
             aria-label={t('chat.search_in_conversation')}
           >
             <Search className="h-4 w-4" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void openSummary()}
+            title={t('ai.summarize_btn')}
+            aria-label={t('ai.summarize_btn')}
+            className="text-sky-600 hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-500/10"
+          >
+            <Sparkles className="h-4 w-4" />
           </Button>
           {isGroup && (
             <Button
@@ -1489,6 +1525,62 @@ function ChatPageView() {
           onCancel={() => setConfirmingBlock(false)}
           onConfirm={() => blockPeerMutation.mutate(peer.userId)}
         />
+      )}
+
+      {summaryModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-lg space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-[#121826]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300">
+                  <Sparkles className="h-4 w-4" />
+                </span>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                    {t('ai.summarize_title')}
+                  </h3>
+                  {summaryData && (
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      {t('ai.summarize_count', { count: summaryData.summarizedMessageCount })}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSummaryModalOpen(false)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label={t('common.close')}
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {summarizing ? (
+              <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-500">
+                <Spinner /> {t('ai.summarize_loading')}
+              </div>
+            ) : summaryErrorCode ? (
+              <Alert variant="error">{translateErrorCode(t, summaryErrorCode)}</Alert>
+            ) : summaryData?.summary ? (
+              <div className="max-h-80 overflow-y-auto rounded-xl bg-slate-50 p-3.5 text-slate-700 dark:bg-[#1A2234] dark:text-slate-200">
+                <AiMarkdownContent content={summaryData.summary} />
+              </div>
+            ) : (
+              <p className="py-6 text-center text-xs text-slate-500">{t('ai.summarize_empty')}</p>
+            )}
+
+            <div className="flex justify-end">
+              <Button variant="outline" size="sm" onClick={() => setSummaryModalOpen(false)}>
+                {t('common.close')}
+              </Button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   )

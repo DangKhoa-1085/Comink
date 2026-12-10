@@ -490,3 +490,49 @@ export interface BannedKeyword {
   createdAt: string
 }
 
+/** Hạn mức lượt dùng AI trong ngày và trạng thái provider (Đợt 3). */
+export interface AiQuota {
+  isAvailable: boolean
+  provider: string
+  model: string
+  usedToday: number
+  dailyLimit: number
+  remainingToday: number
+}
+
+export interface AiConversationSummary {
+  id: string
+  title: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface AiMessage {
+  id: string
+  role: 'User' | 'Assistant'
+  content: string
+  createdAt: string
+}
+
+export interface SendAiChatResponse {
+  conversation: AiConversationSummary
+  userMessage: AiMessage
+  assistantMessage: AiMessage
+  quota: AiQuota
+}
+
+export type AiWritingTone = 'Friendly' | 'Professional' | 'Funny' | 'Concise'
+
+export interface WritingAssistResponse {
+  suggestedContent: string
+  quota: AiQuota
+}
+
+export interface SummarizeConversationResponse {
+  conversationId: string
+  summarizedMessageCount: number
+  summary: string
+  quota: AiQuota
+}
+
+
