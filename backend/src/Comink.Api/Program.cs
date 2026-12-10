@@ -334,6 +334,32 @@ try
         }
     }
 
+    // --- Trạng thái dịch vụ AI / Gemini (Đợt 3) ---
+    using (var aiScope = app.Services.CreateScope())
+    {
+        var aiOptions = aiScope.ServiceProvider
+            .GetRequiredService<Microsoft.Extensions.Options.IOptions<
+                Comink.Infrastructure.Ai.AiProviderOptions>>()
+            .Value;
+        var aiLogger = aiScope.ServiceProvider
+            .GetRequiredService<ILoggerFactory>()
+            .CreateLogger("Ai");
+
+        if (aiOptions.IsConfigured)
+        {
+            aiLogger.LogInformation(
+                "AI ({Provider}): BẬT (model={Model}, dailyQuota={DailyQuota})",
+                aiOptions.Provider,
+                aiOptions.Model,
+                aiOptions.DailyQuotaPerUser);
+        }
+        else
+        {
+            aiLogger.LogWarning(
+                "AI: TẮT — chưa cấu hình Ai__ApiKey; chatbot và trợ lý AI sẽ trả AI_PROVIDER_UNAVAILABLE (503).");
+        }
+    }
+
     if (app.Environment.IsDevelopment())
     {
         app.MapOpenApi();
@@ -392,6 +418,7 @@ try
     app.MapUserEndpoints();
     app.MapAdminEndpoints();
     app.MapReportEndpoints();
+    app.MapAiEndpoints();
     app.MapFriendshipEndpoints();
     app.MapFollowEndpoints();
     app.MapBlockEndpoints();

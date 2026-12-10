@@ -137,4 +137,12 @@ public static class ErrorCodes
     public const string ModerationKeywordExists = "MODERATION_KEYWORD_EXISTS";
     public const string ModerationKeywordNotFound = "MODERATION_KEYWORD_NOT_FOUND";
     public const string ContentBlockedByModeration = "CONTENT_BLOCKED_BY_MODERATION";
+
+    // --- Trợ lý AI (Giai đoạn 7 — Đợt 3) ---
+    public const string AiProviderUnavailable = "AI_PROVIDER_UNAVAILABLE";
+    public const string AiDailyQuotaExceeded = "AI_DAILY_QUOTA_EXCEEDED";
+    public const string AiConversationNotFound = "AI_CONVERSATION_NOT_FOUND";
+    public const string AiNoMessagesToSummarize = "AI_NO_MESSAGES_TO_SUMMARIZE";
+    public const string AiAttachmentUnsupported = "AI_ATTACHMENT_UNSUPPORTED";
+    public const string AiAttachmentTooLarge = "AI_ATTACHMENT_TOO_LARGE";
 }

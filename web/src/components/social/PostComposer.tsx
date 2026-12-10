@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQueryClient } from '@tanstack/react-query'
-import { Film, ImagePlus, Loader2, Play, Send, X } from 'lucide-react'
+import { Film, ImagePlus, Loader2, Play, Send, Sparkles, X } from 'lucide-react'
+import { aiApi } from '../../api/ai'
 import { mediaApi } from '../../api/media'
 import { postsApi } from '../../api/posts'
-import type { MediaResourceType, MyProfile, Visibility } from '../../api/types'
+import type { AiWritingTone, MediaResourceType, MyProfile, Visibility } from '../../api/types'
 import { ApiError } from '../../lib/http'
 import { translateErrorCode } from '../../lib/errorMessages'
 import {
@@ -36,7 +37,7 @@ interface UploadedPostMedia {
  * (hai nút icon riêng biệt, tuyệt đối không cho đăng tệp tài liệu).
  */
 export function PostComposer({ onPosted }: { onPosted: () => void }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const user = useAuthStore((state) => state.user)
   const cachedProfile = user ? queryClient.getQueryData<MyProfile>(['profile', 'me', user.id]) : undefined
@@ -48,6 +49,10 @@ export function PostComposer({ onPosted }: { onPosted: () => void }) {
   const [mediaItems, setMediaItems] = useState<UploadedPostMedia[]>([])
   const [uploading, setUploading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [aiPanelOpen, setAiPanelOpen] = useState(false)
+  const [aiTopic, setAiTopic] = useState('')
+  const [aiTone, setAiTone] = useState<AiWritingTone>('Friendly')
+  const [aiLoading, setAiLoading] = useState(false)
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const videoInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -142,6 +147,30 @@ export function PostComposer({ onPosted }: { onPosted: () => void }) {
       toast.error(translateErrorCode(t, code))
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  const generateAiPost = async () => {
+    const topic = (aiTopic.trim() || content.trim())
+    if (!topic || aiLoading) {
+      return
+    }
+    setAiLoading(true)
+    try {
+      const res = await aiApi.writingAssist({
+        topic,
+        tone: aiTone,
+        language: i18n.language,
+      })
+      setContent(res.suggestedContent)
+      setAiPanelOpen(false)
+      setAiTopic('')
+      toast.success(t('ai.writing_applied'))
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : 'INTERNAL_ERROR'
+      toast.error(translateErrorCode(t, code))
+    } finally {
+      setAiLoading(false)
     }
   }
 
@@ -243,6 +272,19 @@ export function PostComposer({ onPosted }: { onPosted: () => void }) {
               {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Film className="h-4 w-4" />}
             </Button>
 
+            <Button
+              variant={aiPanelOpen ? 'soft' : 'outline'}
+              size="sm"
+              onClick={() => setAiPanelOpen((open) => !open)}
+              disabled={submitting}
+              title={t('ai.writing_btn')}
+              aria-label={t('ai.writing_btn')}
+              className="gap-1.5"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-sky-500" />
+              <span className="hidden sm:inline">{t('ai.writing_btn')}</span>
+            </Button>
+
             <select
               value={visibility}
               onChange={(event) => setSelectedVisibility(event.target.value as Visibility)}
@@ -261,6 +303,38 @@ export function PostComposer({ onPosted }: { onPosted: () => void }) {
               {submitting ? t('social.composer_posting') : t('social.composer_submit')}
             </Button>
           </div>
+
+          {aiPanelOpen && (
+            <div className="mt-3 space-y-2 rounded-xl border border-sky-200/80 bg-sky-50/50 p-3 dark:border-sky-500/20 dark:bg-sky-500/10">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  value={aiTopic}
+                  onChange={(event) => setAiTopic(event.target.value)}
+                  placeholder={t('ai.writing_topic_placeholder')}
+                  maxLength={500}
+                  className="h-8 min-w-[180px] flex-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs outline-none focus:border-sky-400 dark:border-slate-700 dark:bg-[#1A2234] dark:text-slate-100"
+                />
+                <select
+                  value={aiTone}
+                  onChange={(event) => setAiTone(event.target.value as AiWritingTone)}
+                  className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold dark:border-slate-700 dark:bg-[#1A2234] dark:text-slate-200"
+                >
+                  <option value="Friendly">{t('ai.tone_friendly')}</option>
+                  <option value="Professional">{t('ai.tone_professional')}</option>
+                  <option value="Funny">{t('ai.tone_funny')}</option>
+                  <option value="Concise">{t('ai.tone_concise')}</option>
+                </select>
+                <Button
+                  size="sm"
+                  onClick={() => void generateAiPost()}
+                  disabled={aiLoading || (aiTopic.trim().length === 0 && content.trim().length === 0)}
+                >
+                  {aiLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                  {t('ai.writing_generate')}
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

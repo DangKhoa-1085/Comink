@@ -1000,7 +1000,7 @@ Chỉ tạo bảng khi cần, mỗi nhóm một migration riêng:
 | M6 | `conversation_members.last_read_message_id` (FK→`messages` `SET NULL`) + `last_read_at` + chỉ mục FK (migration `Messaging_AddReadMarkers`, GĐ 7 — Ưu tiên 1) | Nhắn tin **nâng cao**: đã gửi/đã đọc |
 | M7 | `messages.reply_to_message_id`, `forwarded_from_message_id` (FK→`messages` `SET NULL`), `edited_at`, `deleted_at`; `message_reactions`; `pinned_messages`; `conversation_members.muted_until`; chỉ mục GIN trigram cho tìm kiếm tin (migration `Messaging_AddMessageFeatures`, GĐ 7 — Ưu tiên 2) | Nhắn tin **nâng cao**: phản hồi/sửa/thu hồi/cảm xúc/ghim/chuyển tiếp/tìm kiếm/tắt thông báo |
 | N-x | Từng nhóm **nâng cao** khi làm tới: hashtags/saved_posts, reactions/pins/reply/forward/edit/search, `blocks` (`Social_AddBlocks`), albums (`Social_AddAlbums`), tùy chọn hộp thoại chat (`Messaging_AddConversationPreferences`), `daily_stats`, `banned_keywords`, cài đặt riêng tư và mute | Chỉ sau khi mức cơ bản của nhóm đó xong |
-| Cuối | `ai_conversations`, `ai_messages`, `ai_usage_logs` | Sau khi các chức năng chính ổn định |
+| Cuối (`Ai_AddAiTables`) | `ai_conversations`, `ai_messages`, `ai_usage_logs` | Sau khi các chức năng chính ổn định *(Đã tạo migration `20261210063121_Ai_AddAiTables` — GĐ 7 Đợt 3)* |
 
 ### 6.4. Môi trường và triển khai
 

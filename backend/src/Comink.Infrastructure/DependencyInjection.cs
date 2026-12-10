@@ -3,7 +3,9 @@ using System.Security.Claims;
 using System.Text;
 using Comink.Application.Admin;
 using Comink.Application.Admin.Abstractions;
+using Comink.Application.Ai.Abstractions;
 using Comink.Infrastructure.Admin;
+using Comink.Infrastructure.Ai;
 using Comink.Application.Common.Interfaces;
 using Comink.Application.Identity;
 using Comink.Application.Identity.Abstractions;
@@ -253,6 +255,15 @@ public static class DependencyInjection
         services.Configure<FirebasePushOptions>(configuration.GetSection(FirebasePushOptions.SectionName));
         services.AddSingleton<IPushSender, FcmPushSender>();
         services.AddScoped<INotificationService, NotificationService>();
+
+        // --- Trợ lý AI / Google Gemini (Giai đoạn 7 — Ưu tiên 8) ---
+        services.Configure<AiProviderOptions>(configuration.GetSection(AiProviderOptions.SectionName));
+        services.AddHttpClient(GeminiAiProvider.HttpClientName, client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(45);
+        });
+        services.AddScoped<IAiProvider, GeminiAiProvider>();
+        services.AddScoped<IAiService, AiService>();
 
         // --- Lưu trữ media: Cloudinary khi có khoá, ngược lại lưu đĩa cục bộ (dev) ---
         services.Configure<MediaStorageOptions>(configuration.GetSection(MediaStorageOptions.SectionName));

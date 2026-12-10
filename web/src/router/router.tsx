@@ -24,6 +24,7 @@ import { MessagesPage } from '../pages/MessagesPage'
 import { ChatPage } from '../pages/ChatPage'
 import { CallPage } from '../pages/CallPage'
 import { NotificationsPage } from '../pages/NotificationsPage'
+import { AiChatPage } from '../pages/AiChatPage'
 
 /**
  * Bảng định tuyến của web.
@@ -54,6 +55,7 @@ export const router = createBrowserRouter([
           { path: 'messages', element: <MessagesPage /> },
           { path: 'messages/:conversationId', element: <ChatPage /> },
           { path: 'notifications', element: <NotificationsPage /> },
+          { path: 'ai', element: <AiChatPage /> },
           // Lịch sử cuộc gọi đã được ẩn; link cũ quay về Tin nhắn. Trang đang gọi vẫn ở bên dưới.
           { path: 'calls', element: <Navigate to="/messages" replace /> },
           { path: 'calls/:callId', element: <CallPage /> },

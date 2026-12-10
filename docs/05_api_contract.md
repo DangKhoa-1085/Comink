@@ -351,6 +351,12 @@ Không cần body.
 | `MODERATION_KEYWORD_EXISTS` | 409 | Từ khóa kiểm duyệt đã tồn tại *(GĐ 7 — Đợt 2)* |
 | `MODERATION_KEYWORD_NOT_FOUND` | 404 | Không tìm thấy từ khóa kiểm duyệt *(GĐ 7 — Đợt 2)* |
 | `CONTENT_BLOCKED_BY_MODERATION` | 400 | Nội dung chứa từ khóa bị chặn theo quy định cộng đồng *(GĐ 7 — Đợt 2)* |
+| `AI_PROVIDER_UNAVAILABLE` | 503 | Dịch vụ AI chưa được cấu hình hoặc tạm thời không khả dụng *(GĐ 7 — Đợt 3)* |
+| `AI_DAILY_QUOTA_EXCEEDED` | 429 | Đã hết hạn mức lượt dùng AI trong ngày (UTC) *(GĐ 7 — Đợt 3)* |
+| `AI_CONVERSATION_NOT_FOUND` | 404 | Không tìm thấy phiên chat AI hoặc không thuộc người dùng *(GĐ 7 — Đợt 3)* |
+| `AI_NO_MESSAGES_TO_SUMMARIZE` | 400 | Cuộc trò chuyện không có đủ tin nhắn hợp lệ để tóm tắt *(GĐ 7 — Đợt 3)* |
+| `AI_ATTACHMENT_UNSUPPORTED` | 400 | Định dạng tệp không được hỗ trợ hoặc tệp hỏng *(GĐ 7 — Đợt 3)* |
+| `AI_ATTACHMENT_TOO_LARGE` | 400 | Tệp đính kèm gửi AI vượt quá 10 MB *(GĐ 7 — Đợt 3)* |
 | `INTERNAL_ERROR` | 500 | Lỗi không mong đợi |
 
 Mã lỗi là **hằng số tiếng Anh** ở backend; web/app dịch sang `vi`/`en`.
@@ -1146,6 +1152,23 @@ Mọi trạng thái dưới đây lưu riêng trên từng thành viên (`conver
 
 ---
 
+## 10B. Trợ lý AI — `/api/ai` *(GĐ 7 — Đợt 3)*
+
+Mọi endpoint trong nhóm này đều yêu cầu JWT (`Authenticated`). Khóa API Google Gemini (`Ai__ApiKey`) chỉ lưu và sử dụng ở backend (`GeminiAiProvider`). Mức sử dụng được tính theo ngày UTC qua bảng `ai_usage_logs`.
+
+| Method | Path | Body / Params | Phản hồi chính | Ghi chú |
+|---|---|---|---|---|
+| `GET` | `/api/ai/quota` | — | `AiQuotaDto` (`isAvailable`, `provider`, `model`, `usedToday`, `dailyLimit`, `remainingToday`) | Kiểm tra trạng thái cấu hình và số lượt còn lại trong ngày |
+| `GET` | `/api/ai/conversations` | — | `AiConversationSummaryDto[]` | Danh sách các phiên chatbox AI của người dùng hiện tại |
+| `GET` | `/api/ai/conversations/{id}/messages` | — | `AiMessageDto[]` | Lịch sử tin nhắn của một phiên chatbox AI (`404 AI_CONVERSATION_NOT_FOUND` nếu không phải chủ sở hữu) |
+| `DELETE` | `/api/ai/conversations/{id}` | — | `204 No Content` | Xóa phiên chatbox AI thuộc người dùng hiện tại |
+| `POST` | `/api/ai/chat` | `{ conversationId?, message, language? }` | `SendAiChatResponse` (`conversation`, `userMessage`, `assistantMessage`, `quota`) | Gửi câu hỏi tới chatbot AI (tạo phiên mới nếu `conversationId` null); rate-limit `social-write` + quota ngày |
+| `POST` | `/api/ai/chat/with-file` | `multipart/form-data`: `file` (≤ 10 MB), `conversationId?`, `message?`, `language?` | `SendAiChatResponse` | Đính kèm Ảnh/PDF/DOCX/XLSX/TXT/CSV/JSON/mã nguồn cho AI phân tích; giữ metadata `[📎 tên tệp]` trong lịch sử |
+| `POST` | `/api/ai/writing-assist` | `{ topic, tone?, language? }` | `WritingAssistResponse` (`suggestedContent`, `quota`) | Gợi ý nội dung bài đăng từ chủ đề & giọng điệu; rate-limit `social-write` + quota ngày |
+| `POST` | `/api/ai/summarize/{conversationId}` | `{ messageCount?, language? }` | `SummarizeConversationResponse` (`conversationId`, `summarizedMessageCount`, `summary`, `quota`) | Chỉ thành viên đang tham gia hội thoại (`LeftAt == null`) mới gọi được; chỉ đọc tin sau `ClearedAt` và không lưu tin gốc vào bảng AI |
+
+---
+
 ## 11. Lịch sử thay đổi
 
 | Ngày | Thay đổi |
@@ -1173,3 +1196,5 @@ Mọi trạng thái dưới đây lưu riêng trên từng thành viên (`conver
 | 2026-11-28 | Bổ sung sự kiện SignalR `NotificationCreated` và `FriendshipChanged` (mục 10.4) trên `/hub/chat` để cập nhật thông báo và lời mời kết bạn theo thời gian thực không cần reload |
 | 2026-11-29 | Bổ sung `GET /api/conversations/{id}/media` (mục 8.24) trả danh sách hình ảnh đã gửi trong hội thoại (bỏ qua tin đã thu hồi) |
 | 2026-11-29 | **Mục 3.4 [NC] Hình ảnh & tệp:** hỗ trợ Video (≤ 250 MB) trên Bảng tin/Chat/Album, Tài liệu (≤ 100 MB) chỉ trong Chat, hạn mức 2 GB/người dùng; bổ sung `GET /api/media/me`, `GET /api/media/me/usage`, `DELETE /api/media/{id}`; lọc `?type=Image\|Video\|File` trên `/api/conversations/{id}/media`; bổ sung nhóm endpoint Album ảnh/video (`/api/albums`, `/api/users/{userId}/albums`) kèm migration `Social_AddAlbums` |
+| 2026-12-10 | **GĐ 7 — Đợt 3 (AI Assistant & Gemini API):** bổ sung mục 10B `/api/ai/*` (`quota`, `conversations`, `chat`, `writing-assist`, `summarize/{conversationId}`), 4 mã lỗi AI (`AI_PROVIDER_UNAVAILABLE`, `AI_DAILY_QUOTA_EXCEEDED`, `AI_CONVERSATION_NOT_FOUND`, `AI_NO_MESSAGES_TO_SUMMARIZE`) và migration `Ai_AddAiTables` (`ai_conversations`, `ai_messages`, `ai_usage_logs`) |
+| 2026-12-10 | **Mở rộng AI đọc tệp đính kèm:** bổ sung `POST /api/ai/chat/with-file` (multipart ≤ 10 MB, hỗ trợ Ảnh/PDF đa phương thức và trích văn bản DOCX/XLSX/TXT/CSV/JSON/mã nguồn), mã lỗi `AI_ATTACHMENT_UNSUPPORTED`, `AI_ATTACHMENT_TOO_LARGE` |
