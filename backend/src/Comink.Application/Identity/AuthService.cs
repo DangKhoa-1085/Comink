@@ -1,6 +1,5 @@
 // Nghiệp vụ xác thực: đăng ký, đăng nhập, làm mới token, đăng xuất, xác minh email,
 // đặt lại/đổi mật khẩu và quản lý phiên đăng nhập.
-using System.Net;
 using Comink.Application.Common;
 using Comink.Application.Common.Interfaces;
 using Comink.Application.Identity.Abstractions;
@@ -233,18 +232,14 @@ public class AuthService
                 var resetUrl =
                     $"{baseUrl}/reset-password?email={Uri.EscapeDataString(user.Email)}&token={Uri.EscapeDataString(token)}";
 
-                var safeName = WebUtility.HtmlEncode(user.DisplayName);
-                var safeLink = WebUtility.HtmlEncode(resetUrl);
-                var isVi = string.Equals(user.Language, "vi", StringComparison.OrdinalIgnoreCase);
-
-                var subject = isVi ? "Comink — Đặt lại mật khẩu" : "Comink — Reset your password";
-                var html = isVi
-                    ? $"<p>Xin chào {safeName},</p><p>Bạn vừa yêu cầu đặt lại mật khẩu tài khoản Comink. Nhấn vào liên kết bên dưới để tạo mật khẩu mới:</p><p><a href=\"{safeLink}\">{safeLink}</a></p><p>Nếu bạn không thực hiện yêu cầu này, vui lòng bỏ qua email này.</p>"
-                    : $"<p>Hi {safeName},</p><p>You requested a password reset for your Comink account. Click the link below to choose a new password:</p><p><a href=\"{safeLink}\">{safeLink}</a></p><p>If you did not request this, you can safely ignore this email.</p>";
+                var (subject, html, plainText) = AuthEmailTemplates.BuildPasswordResetEmail(
+                    user.DisplayName,
+                    resetUrl,
+                    user.Language);
 
                 try
                 {
-                    await _emailSender.SendAsync(new EmailMessage(user.Email, subject, html, resetUrl), cancellationToken);
+                    await _emailSender.SendAsync(new EmailMessage(user.Email, subject, html, plainText), cancellationToken);
                 }
                 catch (Exception ex)
                 {
@@ -391,18 +386,14 @@ public class AuthService
 
         var baseUrl = _securityOptions.FrontendBaseUrl.TrimEnd('/');
         var verifyUrl = $"{baseUrl}/verify-email?userId={user.Id}&token={Uri.EscapeDataString(token)}";
-        var safeName = WebUtility.HtmlEncode(user.DisplayName);
-        var safeLink = WebUtility.HtmlEncode(verifyUrl);
-        var isVi = string.Equals(user.Language, "vi", StringComparison.OrdinalIgnoreCase);
-
-        var subject = isVi ? "Comink — Xác minh địa chỉ email" : "Comink — Verify your email address";
-        var html = isVi
-            ? $"<p>Xin chào {safeName},</p><p>Chào mừng bạn đến với Comink! Nhấn vào liên kết dưới đây để xác minh email của bạn:</p><p><a href=\"{safeLink}\">{safeLink}</a></p>"
-            : $"<p>Hi {safeName},</p><p>Welcome to Comink! Click the link below to verify your email address:</p><p><a href=\"{safeLink}\">{safeLink}</a></p>";
+        var (subject, html, plainText) = AuthEmailTemplates.BuildVerificationEmail(
+            user.DisplayName,
+            verifyUrl,
+            user.Language);
 
         try
         {
-            await _emailSender.SendAsync(new EmailMessage(user.Email, subject, html, verifyUrl), cancellationToken);
+            await _emailSender.SendAsync(new EmailMessage(user.Email, subject, html, plainText), cancellationToken);
         }
         catch (Exception ex)
         {
