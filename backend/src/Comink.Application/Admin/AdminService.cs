@@ -17,19 +17,22 @@ public class AdminService : IAdminService
     private readonly IAccountNotifier _accountNotifier;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<AdminService> _logger;
+    private readonly IAuditLogWriter? _auditLogWriter;
 
     public AdminService(
         IIdentityService identityService,
         ITokenService tokenService,
         IAccountNotifier accountNotifier,
         TimeProvider timeProvider,
-        ILogger<AdminService> logger)
+        ILogger<AdminService> logger,
+        IAuditLogWriter? auditLogWriter = null)
     {
         _identityService = identityService;
         _tokenService = tokenService;
         _accountNotifier = accountNotifier;
         _timeProvider = timeProvider;
         _logger = logger;
+        _auditLogWriter = auditLogWriter;
     }
 
     /// <inheritdoc />
@@ -37,7 +40,8 @@ public class AdminService : IAdminService
         Guid adminId,
         Guid targetUserId,
         string? reason,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? ipAddress = null)
     {
         var user = await _identityService.GetByIdAsync(targetUserId, cancellationToken);
         if (user is null)
@@ -91,6 +95,18 @@ public class AdminService : IAdminService
 
         await _accountNotifier.AccountLockedAsync(targetUserId, cancellationToken);
 
+        if (_auditLogWriter is not null)
+        {
+            await _auditLogWriter.WriteAsync(
+                adminId,
+                "User.Lock",
+                "User",
+                targetUserId,
+                new { previousStatus = user.AccountStatus, newStatus = AdminUserRules.LockedStatus, reason = reasonText },
+                ipAddress,
+                cancellationToken);
+        }
+
         _logger.LogInformation(
             "Admin {AdminId} đã khóa tài khoản {TargetUserId}; thu hồi {RevokedTokenCount} refresh token",
             adminId,
@@ -105,7 +121,8 @@ public class AdminService : IAdminService
     public async Task<OperationResult<AdminUserData>> UnlockUserAsync(
         Guid adminId,
         Guid targetUserId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        string? ipAddress = null)
     {
         var user = await _identityService.GetByIdAsync(targetUserId, cancellationToken);
         if (user is null)
@@ -128,6 +145,18 @@ public class AdminService : IAdminService
         if (!updated.Succeeded)
         {
             return OperationResult<AdminUserData>.Failure(MapIdentityFailure(updated.Error));
+        }
+
+        if (_auditLogWriter is not null)
+        {
+            await _auditLogWriter.WriteAsync(
+                adminId,
+                "User.Unlock",
+                "User",
+                targetUserId,
+                new { previousStatus = user.AccountStatus, newStatus = AdminUserRules.ActiveStatus },
+                ipAddress,
+                cancellationToken);
         }
 
         _logger.LogInformation(

@@ -175,7 +175,7 @@ function AuthenticatedShell({
     { to: '/search', label: t('social.search'), icon: Search, end: false, badge: 0 },
     { to: '/profile', label: t('nav.profile'), icon: User, end: false, badge: 0 },
     ...(isAdmin
-      ? [{ to: '/admin/users', label: t('nav.admin'), icon: ShieldCheck, end: false, badge: 0 }]
+      ? [{ to: '/admin', label: t('nav.admin'), icon: ShieldCheck, end: false, badge: 0 }]
       : []),
   ]
 

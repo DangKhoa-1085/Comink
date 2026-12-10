@@ -17,11 +17,13 @@ public interface IAdminService
         Guid adminId,
         Guid targetUserId,
         string? reason,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? ipAddress = null);
 
     /// <summary>Mở khóa tài khoản (idempotent khi tài khoản đang hoạt động).</summary>
     Task<OperationResult<AdminUserData>> UnlockUserAsync(
         Guid adminId,
         Guid targetUserId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        string? ipAddress = null);
 }

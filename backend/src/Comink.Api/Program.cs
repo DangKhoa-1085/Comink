@@ -98,6 +98,9 @@ try
     // --- Dọn các khoảnh khắc Locket hết hạn 24 giờ ---
     builder.Services.AddHostedService<Comink.Api.Realtime.LocketExpiryCleanupService>();
 
+    // --- Tổng hợp thống kê hoạt động hằng ngày cho Dashboard quản trị (Đợt 2) ---
+    builder.Services.AddHostedService<Comink.Api.Realtime.DailyStatsBackgroundService>();
+
     // --- OpenAPI / Swagger ---
     // Mốc A: hợp đồng phải đủ ổn định để app Flutter sinh client từ đó.
     // - Khai báo security scheme Bearer JWT (Swagger UI hiện nút Authorize).
@@ -388,6 +391,7 @@ try
     app.MapAuthEndpoints();
     app.MapUserEndpoints();
     app.MapAdminEndpoints();
+    app.MapReportEndpoints();
     app.MapFriendshipEndpoints();
     app.MapFollowEndpoints();
     app.MapBlockEndpoints();

@@ -1,8 +1,10 @@
 // Nghiệp vụ bình luận — chỉ một cấp trả lời (docs/05_api_contract.md mục 7.5).
+using Comink.Application.Admin.Abstractions;
 using Comink.Application.Common;
 using Comink.Application.Common.Interfaces;
 using Comink.Application.Social.Abstractions;
 using Comink.Application.Social.Dtos;
+using Comink.Domain.Enums;
 using Comink.Domain.Social;
 using Comink.Infrastructure.Persistence;
 using Comink.Infrastructure.Persistence.Entities;
@@ -15,11 +17,16 @@ public class CommentService : ICommentService
 {
     private readonly ApplicationDbContext _db;
     private readonly ISpamProtectionService? _spamProtection;
+    private readonly IContentModerationService? _moderation;
 
-    public CommentService(ApplicationDbContext db, ISpamProtectionService? spamProtection = null)
+    public CommentService(
+        ApplicationDbContext db,
+        ISpamProtectionService? spamProtection = null,
+        IContentModerationService? moderation = null)
     {
         _db = db;
         _spamProtection = spamProtection;
+        _moderation = moderation;
     }
 
     /// <inheritdoc />
@@ -41,11 +48,21 @@ public class CommentService : ICommentService
             return OperationResult<CommentDto>.Failure(ErrorCodes.SpamDetected);
         }
 
+        ContentModerationEvaluation? moderationResult = null;
+        if (_moderation is not null)
+        {
+            moderationResult = await _moderation.EvaluateAsync(request.Content, cancellationToken);
+            if (moderationResult.IsBlocked)
+            {
+                return OperationResult<CommentDto>.Failure(ErrorCodes.ContentBlockedByModeration);
+            }
+        }
+
         Comment? parent = null;
         if (request.ParentCommentId is not null)
         {
             parent = await _db.Comments.FirstOrDefaultAsync(
-                c => c.Id == request.ParentCommentId.Value && c.DeletedAt == null,
+                c => c.Id == request.ParentCommentId.Value && c.DeletedAt == null && c.Status == ContentStatus.Active,
                 cancellationToken);
 
             if (parent is null || parent.PostId != postId)
@@ -77,6 +94,16 @@ public class CommentService : ICommentService
 
         await _db.SaveChangesAsync(cancellationToken);
 
+        if (moderationResult is { IsFlagged: true } && _moderation is not null)
+        {
+            await _moderation.CreateAutoFlagReportAsync(
+                ReportTargetType.Comment,
+                comment.Id,
+                currentUserId,
+                moderationResult.MatchedKeywords,
+                cancellationToken);
+        }
+
         var dtos = await ToDtosAsync([comment], currentUserId, cancellationToken);
         return OperationResult<CommentDto>.Success(dtos[0]);
     }
@@ -97,7 +124,7 @@ public class CommentService : ICommentService
 
         var query = _db.Comments
             .AsNoTracking()
-            .Where(c => c.PostId == postId && c.DeletedAt == null && c.ParentCommentId == null);
+            .Where(c => c.PostId == postId && c.DeletedAt == null && c.Status == ContentStatus.Active && c.ParentCommentId == null);
 
         return await ReadPageAsync(currentUserId, query, cursor, limit, cancellationToken);
     }
@@ -112,7 +139,7 @@ public class CommentService : ICommentService
     {
         var root = await _db.Comments
             .AsNoTracking()
-            .FirstOrDefaultAsync(c => c.Id == commentId && c.DeletedAt == null, cancellationToken);
+            .FirstOrDefaultAsync(c => c.Id == commentId && c.DeletedAt == null && c.Status == ContentStatus.Active, cancellationToken);
 
         if (root is null)
         {
@@ -127,7 +154,7 @@ public class CommentService : ICommentService
 
         var query = _db.Comments
             .AsNoTracking()
-            .Where(c => c.ParentCommentId == commentId && c.DeletedAt == null);
+            .Where(c => c.ParentCommentId == commentId && c.DeletedAt == null && c.Status == ContentStatus.Active);
 
         return await ReadPageAsync(currentUserId, query, cursor, limit, cancellationToken);
     }
@@ -140,7 +167,7 @@ public class CommentService : ICommentService
         CancellationToken cancellationToken = default)
     {
         var comment = await _db.Comments
-            .FirstOrDefaultAsync(c => c.Id == commentId && c.DeletedAt == null, cancellationToken);
+            .FirstOrDefaultAsync(c => c.Id == commentId && c.DeletedAt == null && c.Status == ContentStatus.Active, cancellationToken);
 
         if (comment is null)
         {
@@ -152,9 +179,29 @@ public class CommentService : ICommentService
             return OperationResult<CommentDto>.Failure(ErrorCodes.Forbidden);
         }
 
+        ContentModerationEvaluation? moderationResult = null;
+        if (_moderation is not null)
+        {
+            moderationResult = await _moderation.EvaluateAsync(request.Content, cancellationToken);
+            if (moderationResult.IsBlocked)
+            {
+                return OperationResult<CommentDto>.Failure(ErrorCodes.ContentBlockedByModeration);
+            }
+        }
+
         comment.Content = request.Content.Trim();
         comment.UpdatedAt = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
+
+        if (moderationResult is { IsFlagged: true } && _moderation is not null)
+        {
+            await _moderation.CreateAutoFlagReportAsync(
+                ReportTargetType.Comment,
+                comment.Id,
+                currentUserId,
+                moderationResult.MatchedKeywords,
+                cancellationToken);
+        }
 
         var dtos = await ToDtosAsync([comment], currentUserId, cancellationToken);
         return OperationResult<CommentDto>.Success(dtos[0]);

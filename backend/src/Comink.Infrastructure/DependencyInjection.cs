@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text;
 using Comink.Application.Admin;
 using Comink.Application.Admin.Abstractions;
+using Comink.Infrastructure.Admin;
 using Comink.Application.Common.Interfaces;
 using Comink.Application.Identity;
 using Comink.Application.Identity.Abstractions;
@@ -218,8 +219,12 @@ public static class DependencyInjection
         services.AddScoped<AuthService>();
         services.AddScoped<ProfileService>();
 
-        // --- Quản trị (Giai đoạn 5) ---
+        // --- Quản trị & Kiểm duyệt (Giai đoạn 5 & GĐ 7 Đợt 2) ---
+        services.AddScoped<IAuditLogWriter, AuditLogWriter>();
+        services.AddScoped<IContentModerationService, ContentModerationService>();
+        services.AddScoped<IReportService, ReportService>();
         services.AddScoped<IAdminService, AdminService>();
+        services.AddScoped<IAdminModerationService, AdminModerationService>();
 
         // --- Mạng xã hội (Giai đoạn 2) ---
         services.AddScoped<IUserDirectoryService, UserDirectoryService>();

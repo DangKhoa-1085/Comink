@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useNavigate } from 'react-router-dom'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Ban, MessageCircle } from 'lucide-react'
+import { Ban, Flag, MessageCircle } from 'lucide-react'
 import { blocksApi } from '../api/blocks'
 import { conversationsApi } from '../api/conversations'
 import { postsApi } from '../api/posts'
@@ -11,6 +11,7 @@ import { AlbumsSection } from '../components/social/AlbumsSection'
 import { Avatar } from '../components/social/Avatar'
 import { BlockUserConfirmModal } from '../components/social/BlockUserConfirmModal'
 import { PostCard } from '../components/social/PostCard'
+import { ReportModal } from '../components/social/ReportModal'
 import { RelationshipActions } from '../components/social/RelationshipActions'
 import { Button } from '../components/ui/Button'
 import { Alert, Spinner } from '../components/ui/Feedback'
@@ -34,6 +35,7 @@ export function UserProfilePage() {
   const incomingRequests = useIncomingRequestIds()
   const [activeTab, setActiveTab] = useState<'posts' | 'albums'>('posts')
   const [confirmingBlock, setConfirmingBlock] = useState(false)
+  const [reportingUser, setReportingUser] = useState(false)
 
   const profileQuery = useQuery({
     queryKey: ['public-profile', id],
@@ -235,6 +237,15 @@ export function UserProfilePage() {
                     <Ban className="h-4 w-4" />
                     {t('social.block_user')}
                   </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setReportingUser(true)}
+                    title={t('report.report_user')}
+                  >
+                    <Flag className="h-4 w-4 text-slate-500" />
+                    {t('report.report_short')}
+                  </Button>
                 </>
               )}
             </div>
@@ -363,6 +374,15 @@ export function UserProfilePage() {
           isBlocking={blockMutation.isPending}
           onCancel={() => setConfirmingBlock(false)}
           onConfirm={() => blockMutation.mutate()}
+        />
+      )}
+
+      {reportingUser && (
+        <ReportModal
+          targetType="User"
+          targetId={profile.id}
+          targetLabel={`${profile.displayName} (@${profile.userName})`}
+          onClose={() => setReportingUser(false)}
         />
       )}
     </div>

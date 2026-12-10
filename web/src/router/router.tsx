@@ -8,7 +8,13 @@ import { VerifyEmailPage } from '../pages/VerifyEmailPage'
 import { ForgotPasswordPage } from '../pages/ForgotPasswordPage'
 import { ResetPasswordPage } from '../pages/ResetPasswordPage'
 import { ProfilePage } from '../pages/ProfilePage'
+import { AdminLayout } from '../components/admin/AdminLayout'
+import { AdminDashboardPage } from '../pages/AdminDashboardPage'
 import { AdminUsersPage } from '../pages/AdminUsersPage'
+import { AdminContentPage } from '../pages/AdminContentPage'
+import { AdminReportsPage } from '../pages/AdminReportsPage'
+import { AdminAuditLogsPage } from '../pages/AdminAuditLogsPage'
+import { AdminModerationPage } from '../pages/AdminModerationPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { FeedPage } from '../pages/FeedPage'
 import { SearchPage } from '../pages/SearchPage'
@@ -54,8 +60,21 @@ export const router = createBrowserRouter([
         ],
       },
       {
+        path: 'admin',
         element: <RequireRole role="Admin" />,
-        children: [{ path: 'admin/users', element: <AdminUsersPage /> }],
+        children: [
+          {
+            element: <AdminLayout />,
+            children: [
+              { index: true, element: <AdminDashboardPage /> },
+              { path: 'users', element: <AdminUsersPage /> },
+              { path: 'content', element: <AdminContentPage /> },
+              { path: 'reports', element: <AdminReportsPage /> },
+              { path: 'audit-logs', element: <AdminAuditLogsPage /> },
+              { path: 'moderation', element: <AdminModerationPage /> },
+            ],
+          },
+        ],
       },
       { path: '*', element: <NotFoundPage /> },
     ],

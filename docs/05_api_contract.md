@@ -301,6 +301,20 @@ Không cần body.
 > Người dùng đang giữ refresh token đã bị thu hồi sẽ nhận `AUTH_REFRESH_TOKEN_REUSED` khi thử làm
 > mới token (token đã bị đánh dấu thu hồi được coi như dấu hiệu bị đánh cắp — hành vi có từ GĐ 1).
 
+### 4.5. Dashboard, Thống kê, Nội dung, Báo cáo, Nhật ký & Từ khóa kiểm duyệt (Đợt 2 — `Phase 7E`)
+
+- `GET /api/admin/dashboard?days=14`: trả về `AdminDashboardDto` (`overview`: tổng quan tài khoản, bài viết/bình luận và số lượng đang ẩn, báo cáo `Pending`, tin nhắn, cuộc gọi, từ khóa; `dailyStats`: chuỗi thống kê `daily_stats` theo ngày UTC — tự tính bổ sung ngày hôm nay và các ngày chưa có bản ghi).
+- `POST /api/admin/stats/rebuild?days=30`: tổng hợp lại bảng `daily_stats` cho `days` ngày gần nhất (`{ updatedDays }`).
+- `GET /api/admin/posts?search=&status=&cursor=&limit=`: danh sách bài viết (`Active`/`Hidden`), đính kèm `reportCount`.
+- `POST /api/admin/posts/{id}/hide` · `POST /api/admin/posts/{id}/restore` · `DELETE /api/admin/posts/{id}?reason=`: ẩn / khôi phục / xóa mềm bài viết, ghi `AuditLog` (`Post.Hide` / `Post.Restore` / `Post.Delete`) và gửi thông báo `AdminAction` tới tác giả khi ẩn hoặc gỡ.
+- `GET /api/admin/comments?search=&status=&cursor=&limit=`: danh sách bình luận (`Active`/`Hidden`), đính kèm `reportCount`.
+- `POST /api/admin/comments/{id}/hide` · `POST /api/admin/comments/{id}/restore` · `DELETE /api/admin/comments/{id}?reason=`: ẩn / khôi phục / xóa mềm bình luận (bình luận `Hidden` bị lọc khỏi các endpoint xem bình luận công khai), ghi `AuditLog`.
+- `GET /api/admin/reports?status=&targetType=&cursor=&limit=`: hàng đợi báo cáo vi phạm kèm xem trước đối tượng (`targetPreview`, `targetStatus`).
+- `POST /api/admin/reports/{id}/handle`: xử lý báo cáo (`decision`: `Resolve` | `Dismiss`; `contentAction`: `None` | `HideContent` | `DeleteContent` | `LockUser`; `note` tùy chọn ≤ 1000 ký tự), ghi `AuditLog` (`Report.Resolve` / `Report.Dismiss`). Báo cáo đã xử lý trả `409 REPORT_ALREADY_HANDLED`.
+- `GET /api/admin/audit-logs?action=&adminId=&cursor=&limit=`: tra cứu nhật ký quản trị append-only (bao gồm cả `User.Lock` / `User.Unlock`).
+- `GET /api/admin/keywords?search=` · `POST /api/admin/keywords` (`{ keyword, action: "Flag" | "Block" }`) · `DELETE /api/admin/keywords/{id}`: quản lý từ khóa kiểm duyệt (chuẩn hóa bỏ dấu tiếng Việt; `Block` chặn đăng bài/bình luận với `400 CONTENT_BLOCKED_BY_MODERATION`, `Flag` cho đăng và tự tạo báo cáo `Pending`).
+- `POST /api/reports` *(cần đăng nhập `Authenticated`, giới hạn tốc độ `social-write`)*: gửi báo cáo vi phạm `{ targetType, targetId, reason, description }`. Chặn tự báo cáo (`400 REPORT_CANNOT_REPORT_SELF`), chống báo cáo trùng (`409 REPORT_ALREADY_EXISTS`), kiểm tra quyền xem đối tượng (`404 REPORT_TARGET_NOT_FOUND`).
+
 ---
 
 ## 5. Mã lỗi
@@ -329,6 +343,14 @@ Không cần body.
 | `PRIVACY_CALL_RESTRICTED` | 403 | Người nhận cài đặt giới hạn ai được gọi 1–1 |
 | `RATE_LIMIT_EXCEEDED` | 429 | Vượt quá giới hạn tần suất request (`Retry-After` đi kèm) |
 | `SPAM_DETECTED` | 429 | Gửi lặp cùng một nội dung liên tiếp trong thời gian ngắn |
+| `REPORT_NOT_FOUND` | 404 | Không tìm thấy báo cáo vi phạm *(GĐ 7 — Đợt 2)* |
+| `REPORT_ALREADY_EXISTS` | 409 | Đã báo cáo đối tượng này trước đó *(GĐ 7 — Đợt 2)* |
+| `REPORT_ALREADY_HANDLED` | 409 | Báo cáo đã được xử lý trước đó *(GĐ 7 — Đợt 2)* |
+| `REPORT_CANNOT_REPORT_SELF` | 400 | Không thể tự báo cáo chính mình hoặc nội dung của mình *(GĐ 7 — Đợt 2)* |
+| `REPORT_TARGET_NOT_FOUND` | 404 | Không tìm thấy đối tượng bị báo cáo *(GĐ 7 — Đợt 2)* |
+| `MODERATION_KEYWORD_EXISTS` | 409 | Từ khóa kiểm duyệt đã tồn tại *(GĐ 7 — Đợt 2)* |
+| `MODERATION_KEYWORD_NOT_FOUND` | 404 | Không tìm thấy từ khóa kiểm duyệt *(GĐ 7 — Đợt 2)* |
+| `CONTENT_BLOCKED_BY_MODERATION` | 400 | Nội dung chứa từ khóa bị chặn theo quy định cộng đồng *(GĐ 7 — Đợt 2)* |
 | `INTERNAL_ERROR` | 500 | Lỗi không mong đợi |
 
 Mã lỗi là **hằng số tiếng Anh** ở backend; web/app dịch sang `vi`/`en`.
