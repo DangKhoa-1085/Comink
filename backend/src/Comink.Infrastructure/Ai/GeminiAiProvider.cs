@@ -25,6 +25,7 @@ public partial class GeminiAiProvider : IAiProvider
     private const string DefaultBaseUrl = "https://generativelanguage.googleapis.com";
     private const int MaxFallbackAttempts = 4;
     private const int MaxOverloadFallbackAttempts = 3;
+    private const int PerAttemptTimeoutSeconds = 25;
 
     private static readonly string[] DefaultFallbackAliases =
     [
@@ -129,13 +130,6 @@ public partial class GeminiAiProvider : IAiProvider
             throw new ArgumentException("At least one user or assistant message is required.", nameof(messages));
         }
 
-        var payload = new GeminiRequest(
-            SystemInstruction: systemParts.Count > 0 ? new GeminiSystemInstruction(systemParts) : null,
-            Contents: contents,
-            GenerationConfig: options is null
-                ? null
-                : new GeminiGenerationConfig(options.MaxTokens, options.Temperature));
-
         var apiKey = _options.ApiKey!.Trim();
         var configuredModel = NormalizeModelName(ModelName);
 
@@ -156,7 +150,7 @@ public partial class GeminiAiProvider : IAiProvider
             client,
             BuildGenerateEndpoint(baseUrl, activeModel, useVertexExpress),
             apiKey,
-            payload,
+            BuildPayload(systemParts, contents, options, activeModel),
             cancellationToken);
 
         if (!result.IsSuccess && result.StatusCode == HttpStatusCode.NotFound && !useVertexExpress)
@@ -176,7 +170,7 @@ public partial class GeminiAiProvider : IAiProvider
                     client,
                     BuildGenerateEndpoint(baseUrl, candidate, useVertexExpress: false),
                     apiKey,
-                    payload,
+                    BuildPayload(systemParts, contents, options, candidate),
                     cancellationToken);
 
                 activeModel = candidate;
@@ -208,7 +202,7 @@ public partial class GeminiAiProvider : IAiProvider
                 client,
                 BuildGenerateEndpoint(baseUrl, primaryModel, useVertexExpress),
                 apiKey,
-                payload,
+                BuildPayload(systemParts, contents, options, primaryModel),
                 cancellationToken);
 
             if (!result.IsSuccess && result.StatusCode == HttpStatusCode.ServiceUnavailable && !useVertexExpress)
@@ -227,7 +221,7 @@ public partial class GeminiAiProvider : IAiProvider
                         client,
                         BuildGenerateEndpoint(baseUrl, candidate, useVertexExpress: false),
                         apiKey,
-                        payload,
+                        BuildPayload(systemParts, contents, options, candidate),
                         cancellationToken);
 
                     activeModel = candidate;
@@ -355,6 +349,29 @@ public partial class GeminiAiProvider : IAiProvider
         return string.Join(string.Empty, segments);
     }
 
+    private GeminiRequest BuildPayload(
+        IReadOnlyList<GeminiPart> systemParts,
+        IReadOnlyList<GeminiContent> contents,
+        AiOptions? options,
+        string targetModel)
+    {
+        var thinkingConfig = SupportsThinkingBudget(targetModel) && _options.ThinkingBudget.HasValue
+            ? new GeminiThinkingConfig(_options.ThinkingBudget.Value)
+            : null;
+
+        GeminiGenerationConfig? generationConfig = options is null && thinkingConfig is null
+            ? null
+            : new GeminiGenerationConfig(options?.MaxTokens, options?.Temperature, thinkingConfig);
+
+        return new GeminiRequest(
+            SystemInstruction: systemParts.Count > 0 ? new GeminiSystemInstruction(systemParts) : null,
+            Contents: contents,
+            GenerationConfig: generationConfig);
+    }
+
+    private static bool SupportsThinkingBudget(string modelName) =>
+        NormalizeModelName(modelName).StartsWith("gemini-2.5-flash", StringComparison.OrdinalIgnoreCase);
+
     private static async Task<(HttpStatusCode StatusCode, bool IsSuccess, string Body)> SendGenerateContentAsync(
         HttpClient client,
         string endpoint,
@@ -362,13 +379,26 @@ public partial class GeminiAiProvider : IAiProvider
         GeminiRequest payload,
         CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
-        request.Headers.Add("x-goog-api-key", apiKey);
-        request.Content = JsonContent.Create(payload, options: JsonOptions);
+        using var attemptCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        attemptCts.CancelAfter(TimeSpan.FromSeconds(PerAttemptTimeoutSeconds));
 
-        using var response = await client.SendAsync(request, cancellationToken);
-        var body = await response.Content.ReadAsStringAsync(cancellationToken);
-        return (response.StatusCode, response.IsSuccessStatusCode, body);
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, endpoint);
+            request.Headers.Add("x-goog-api-key", apiKey);
+            request.Content = JsonContent.Create(payload, options: JsonOptions);
+
+            using var response = await client.SendAsync(request, attemptCts.Token);
+            var body = await response.Content.ReadAsStringAsync(attemptCts.Token);
+            return (response.StatusCode, response.IsSuccessStatusCode, body);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return (
+                HttpStatusCode.ServiceUnavailable,
+                false,
+                "{\"error\":{\"message\":\"Upstream Gemini request timed out.\"}}");
+        }
     }
 
     private async Task<IReadOnlyList<string>> DiscoverFallbackModelsAsync(
@@ -576,9 +606,13 @@ public partial class GeminiAiProvider : IAiProvider
         [property: JsonPropertyName("role")] string Role,
         [property: JsonPropertyName("parts")] IReadOnlyList<GeminiPart> Parts);
 
+    private sealed record GeminiThinkingConfig(
+        [property: JsonPropertyName("thinkingBudget")] int ThinkingBudget);
+
     private sealed record GeminiGenerationConfig(
         [property: JsonPropertyName("maxOutputTokens")] int? MaxOutputTokens,
-        [property: JsonPropertyName("temperature")] float? Temperature);
+        [property: JsonPropertyName("temperature")] float? Temperature,
+        [property: JsonPropertyName("thinkingConfig")] GeminiThinkingConfig? ThinkingConfig = null);
 
     private sealed record GeminiRequest(
         [property: JsonPropertyName("systemInstruction")] GeminiSystemInstruction? SystemInstruction,
