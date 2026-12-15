@@ -33,7 +33,10 @@ public static class ConnectionStringNormalizer
         var builder = new NpgsqlConnectionStringBuilder
         {
             Host = uri.Host,
-            Port = uri.IsDefaultPort ? 5432 : uri.Port
+            Port = uri.IsDefaultPort ? 5432 : uri.Port,
+            // Đóng sớm kết nối rảnh để Neon (Scale-to-Zero sau 5 phút) có thể tự ngủ đúng hạn.
+            MinPoolSize = 0,
+            ConnectionIdleLifetime = 60,
         };
 
         var database = Uri.UnescapeDataString(uri.AbsolutePath.TrimStart('/'));

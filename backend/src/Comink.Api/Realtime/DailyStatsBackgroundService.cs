@@ -4,13 +4,13 @@ using Comink.Application.Admin.Abstractions;
 namespace Comink.Api.Realtime;
 
 /// <summary>
-/// Cập nhật bảng <c>daily_stats</c> định kỳ mỗi 6 giờ (và một lượt nhẹ sau khi khởi động 30 giây)
-/// để dữ liệu thống kê theo ngày luôn sẵn sàng mà không cần quét các bảng lớn khi mở Dashboard.
+/// Cập nhật bảng <c>daily_stats</c> định kỳ mỗi 24 giờ (và một lượt nhẹ sau khi khởi động 30 giây)
+/// để dữ liệu thống kê theo ngày luôn sẵn sàng mà không đánh thức Neon DB quá thường xuyên.
 /// </summary>
 public class DailyStatsBackgroundService : BackgroundService
 {
     private static readonly TimeSpan InitialDelay = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan Interval = TimeSpan.FromHours(6);
+    private static readonly TimeSpan Interval = TimeSpan.FromHours(24);
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<DailyStatsBackgroundService> _logger;
