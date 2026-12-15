@@ -14,6 +14,7 @@ import 'features/calls/data/call_controller.dart';
 import 'features/calls/presentation/call_overlay.dart';
 import 'features/chats/data/chat_providers.dart';
 import 'features/chats/data/chat_realtime.dart';
+import 'features/chats/data/e2ee_manager.dart';
 import 'features/feed/data/feed_providers.dart';
 import 'features/friends/data/friends_providers.dart';
 import 'features/notifications/data/notification_providers.dart';
@@ -47,8 +48,13 @@ class CominkApp extends ConsumerWidget {
       if (next.isAuthenticated) {
         unawaited(realtime.connect());
         unawaited(ref.read(pushServiceProvider).start());
+        final uid = next.user?.id;
+        if (uid != null && uid.isNotEmpty) {
+          unawaited(ref.read(e2eeControllerProvider.notifier).initForUser(uid));
+        }
       } else {
         ref.read(callControllerProvider.notifier).clear();
+        unawaited(ref.read(e2eeControllerProvider.notifier).clearSession());
         unawaited(ref.read(pushServiceProvider).stop());
         unawaited(realtime.disconnect());
       }

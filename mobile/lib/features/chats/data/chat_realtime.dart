@@ -10,6 +10,7 @@ import '../../friends/data/friends_providers.dart';
 import '../../locket/data/locket_providers.dart';
 import '../../notifications/data/notification_providers.dart';
 import 'chat_providers.dart';
+import 'e2ee_manager.dart';
 
 /// Tín hiệu cuộc gọi thô từ SignalR; tầng call tự parse DTO.
 class CallRealtimeSignal {
@@ -40,6 +41,7 @@ class ChatRealtime {
   static const String locketDeletedEvent = 'LocketDeleted';
   static const String notificationCreatedEvent = 'NotificationCreated';
   static const String friendshipChangedEvent = 'FriendshipChanged';
+  static const String conversationKeyUpdatedEvent = 'ConversationKeyUpdated';
 
   /// Nhịp làm mới TTL presence (backend TTL 90 giây).
   static const Duration presencePingInterval = Duration(seconds: 30);
@@ -105,6 +107,7 @@ class ChatRealtime {
     connection.on(locketDeletedEvent, _onLocketsChanged);
     connection.on(notificationCreatedEvent, _onNotificationCreated);
     connection.on(friendshipChangedEvent, _onFriendshipChanged);
+    connection.on(conversationKeyUpdatedEvent, _onConversationKeyUpdated);
     connection.onclose(({error}) {
       _connection = null;
       _stopPing();
@@ -340,6 +343,16 @@ class ChatRealtime {
     _ref.invalidate(friendsProvider);
     _ref.invalidate(feedProvider);
     _ref.invalidate(locketsProvider);
+  }
+
+  void _onConversationKeyUpdated(List<Object?>? arguments) {
+    final data = _payload(arguments);
+    final conversationId = data?['conversationId']?.toString();
+    if (conversationId == null || conversationId.isEmpty) {
+      return;
+    }
+    _ref.read(e2eeControllerProvider.notifier).handleConversationKeyUpdated(conversationId);
+    _ref.invalidate(messagesProvider(conversationId));
   }
 
   void _onTypingChanged(List<Object?>? arguments) {

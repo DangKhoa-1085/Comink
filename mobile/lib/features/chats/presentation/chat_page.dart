@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../../core/config/app_config.dart';
 import '../../../core/i18n/app_localizations.dart';
+import '../../../core/i18n/locale_controller.dart';
 import '../../../core/models/paged_result.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/providers.dart';
@@ -18,6 +19,7 @@ import '../../../core/utils/uuid.dart';
 import '../../../core/widgets/app_avatar.dart';
 import '../../../core/widgets/media_viewers.dart';
 import '../../../core/widgets/states.dart';
+import '../../ai/data/ai_service.dart';
 import '../../auth/data/session_controller.dart';
 import '../../calls/data/call_controller.dart';
 import '../../calls/domain/call_format.dart';
@@ -27,10 +29,14 @@ import '../../friends/presentation/block_user_dialog.dart';
 import '../../locket/data/locket_providers.dart';
 import '../../media/data/media_service.dart';
 import '../../profile/data/public_profile_providers.dart';
+import '../../reports/report_sheet.dart';
 import '../data/chat_providers.dart';
 import '../data/chat_realtime.dart';
+import '../data/e2ee_crypto.dart';
+import '../data/e2ee_manager.dart';
 import '../domain/chat_models.dart';
 import 'conversation_media_sheet.dart';
+import 'e2ee_modals.dart';
 import 'group_info_sheet.dart';
 import 'message_search_page.dart';
 
@@ -97,10 +103,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   // NC Ưu tiên 2: trả lời / sửa / chế độ ngữ cảnh quanh một tin / tô sáng từ khoá tìm kiếm.
   ChatMessage? _replyTo;
   ChatMessage? _editing;
+  List<EncryptedAttachmentMeta> _editingEncryptedAttachments = const [];
   List<ChatMessage>? _contextMessages;
   String? _highlightTerm;
   String? _highlightMessageId;
   final GlobalKey _targetMessageKey = GlobalKey();
+  bool _summarizing = false;
 
   final List<ChatMessage> _olderMessages = [];
   String? _olderCursor;
@@ -132,6 +140,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         .read(chatRealtimeProvider)
         .typingChanges
         .listen((_) => _onTypingChanged());
+
+    // Đồng bộ khóa E2EE của hội thoại ngay khi mở khung chat.
+    if (ref.read(e2eeControllerProvider).isReady) {
+      unawaited(
+        ref.read(e2eeControllerProvider.notifier).syncConversationKeys(widget.conversationId),
+      );
+    }
 
     // Mở từ kết quả tìm kiếm: nạp ngữ cảnh quanh tin đích sau khung hình đầu tiên.
     final focus = widget.focusMessageId;
@@ -303,9 +318,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           return;
         }
         final size = await file.length();
-        if (size > MediaService.maxVideoBytes) {
+        if (size > E2eeCrypto.maxEncryptedFileBytes) {
           messenger.showSnackBar(
-            SnackBar(content: Text(l10n.error('MEDIA_TOO_LARGE'))),
+            SnackBar(content: Text(l10n.t('e2ee_media_too_large'))),
           );
           return;
         }
@@ -342,9 +357,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           return;
         }
         final fileSize = await File(picked.path!).length();
-        if (fileSize > MediaService.maxFileBytes) {
+        if (fileSize > E2eeCrypto.maxEncryptedFileBytes) {
           messenger.showSnackBar(
-            SnackBar(content: Text(l10n.error('MEDIA_TOO_LARGE'))),
+            SnackBar(content: Text(l10n.t('e2ee_media_too_large'))),
           );
           return;
         }
@@ -438,18 +453,149 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     await _loadContext(messageId, term: term);
   }
 
+  Future<bool> _ensureE2eeReadyForWrite() async {
+    final l10n = AppLocalizations.of(context);
+    var e2eeState = ref.read(e2eeControllerProvider);
+    if (e2eeState.isReady) {
+      return true;
+    }
+
+    final userId = ref.read(sessionControllerProvider).user?.id;
+    if (userId == null || userId.isEmpty) {
+      return false;
+    }
+
+    if (e2eeState.status == E2eeStatus.idle || e2eeState.status == E2eeStatus.loading) {
+      await ref.read(e2eeControllerProvider.notifier).initForUser(userId);
+      if (!mounted) return false;
+      e2eeState = ref.read(e2eeControllerProvider);
+      if (e2eeState.isReady) return true;
+    }
+
+    final unlocked = await showE2eePinDialog(
+      context,
+      userId: userId,
+      isSetup: e2eeState.status == E2eeStatus.needsSetup,
+    );
+    if (!mounted) return false;
+    if (!unlocked || !ref.read(e2eeControllerProvider).isReady) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.t('e2ee_unlock_required'))),
+      );
+      return false;
+    }
+    unawaited(
+      ref.read(e2eeControllerProvider.notifier).syncConversationKeys(widget.conversationId),
+    );
+    return true;
+  }
+
+  Future<void> _openAiSummarize() async {
+    if (_summarizing) return;
+    final l10n = AppLocalizations.of(context);
+    setState(() => _summarizing = true);
+
+    try {
+      final lang = ref.read(localeControllerProvider).languageCode;
+      final res = await ref
+          .read(aiServiceProvider)
+          .summarizeConversation(widget.conversationId, language: lang);
+      if (!mounted) return;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Row(
+            children: [
+              Icon(Icons.auto_awesome, color: Theme.of(dialogContext).colorScheme.primary),
+              const SizedBox(width: 8),
+              Expanded(child: Text(l10n.t('ai_summarize_title'))),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.t('ai_summarize_count', {
+                    'count': '${res.summarizedMessageCount}',
+                  }),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SelectableText(res.summary, style: const TextStyle(height: 1.45)),
+              ],
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(l10n.t('common_close')),
+            ),
+          ],
+        ),
+      );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      if (error.code == 'AI_NO_MESSAGES_TO_SUMMARIZE') {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(l10n.t('ai_summarize_title')),
+            content: Text(l10n.t('ai_summarize_disabled_e2ee')),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(l10n.t('common_ok')),
+              ),
+            ],
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.error(error.code))),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _summarizing = false);
+      }
+    }
+  }
+
   void _startReply(ChatMessage message) {
     setState(() {
       _editing = null;
+      _editingEncryptedAttachments = const [];
       _replyTo = message;
     });
   }
 
-  void _startEdit(ChatMessage message) {
+  Future<void> _startEdit(ChatMessage message) async {
+    var initialText = message.content ?? '';
+    var attachments = const <EncryptedAttachmentMeta>[];
+    final isE2ee =
+        message.isEncrypted || E2eeCrypto.parseE2eeEnvelope(message.content) != null;
+    if (isE2ee && message.content != null) {
+      final dec = await ref
+          .read(e2eeControllerProvider.notifier)
+          .decryptMessageContent(widget.conversationId, message.content, isEncryptedHint: true);
+      if (dec.failed) {
+        if (mounted) _showError('E2EE_INVALID_ENVELOPE');
+        return;
+      }
+      initialText = dec.text;
+      attachments = dec.attachments;
+    }
+    if (!mounted) return;
     setState(() {
       _replyTo = null;
       _editing = message;
-      _controller.text = message.content ?? '';
+      _editingEncryptedAttachments = attachments;
+      _controller.text = initialText;
     });
   }
 
@@ -458,6 +604,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _replyTo = null;
       if (_editing != null) {
         _editing = null;
+        _editingEncryptedAttachments = const [];
         _controller.clear();
       }
     });
@@ -592,13 +739,89 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         return;
       }
 
-      await ref.read(apiClientProvider).post(
-            '/api/conversations/${target.id}/messages/forward',
-            data: {
-              'sourceMessageId': message.id,
-              'clientMessageId': generateUuidV4(),
-            },
+      final isE2ee =
+          message.isEncrypted || E2eeCrypto.parseE2eeEnvelope(message.content) != null;
+      if (isE2ee) {
+        if (!await _ensureE2eeReadyForWrite()) {
+          return;
+        }
+        final e2ee = ref.read(e2eeControllerProvider.notifier);
+        final dec = await e2ee.decryptMessageContent(
+          widget.conversationId,
+          message.content,
+          isEncryptedHint: true,
+        );
+        if (dec.failed) {
+          if (mounted) _showError('E2EE_INVALID_ENVELOPE');
+          return;
+        }
+
+        final mediaService = ref.read(mediaServiceProvider);
+        final newMediaIds = <String>[];
+        final newMetas = <EncryptedAttachmentMeta>[];
+
+        for (final att in message.attachments) {
+          final attId = att.mediaId;
+          EncryptedAttachmentMeta? sourceMeta;
+          for (final item in dec.attachments) {
+            if (item.mediaId == attId) {
+              sourceMeta = item;
+              break;
+            }
+          }
+          sourceMeta ??= attId != null ? e2ee.getAttachmentMeta(attId) : null;
+          if (sourceMeta == null) continue;
+
+          final decryptedFile = await e2ee.resolveDecryptedMediaFile(
+            mediaId: sourceMeta.mediaId,
+            url: att.url,
+            fallbackFileName: sourceMeta.name,
           );
+          final plainBytes = await decryptedFile.readAsBytes();
+          final cenc = await E2eeCrypto.encryptBytesToCenc(plainBytes);
+          final asset = await mediaService.uploadEncryptedBytes(
+            cenc.encryptedBytes,
+            logicalResourceType: att.resourceType,
+            originalFileName: sourceMeta.name,
+            originalMimeType: sourceMeta.mimeType,
+          );
+          newMediaIds.add(asset.id);
+          newMetas.add(
+            EncryptedAttachmentMeta(
+              mediaId: asset.id,
+              key: cenc.keyBase64,
+              iv: cenc.ivBase64,
+              mimeType: sourceMeta.mimeType,
+              name: sourceMeta.name,
+              size: plainBytes.length,
+              resourceType: att.resourceType,
+            ),
+          );
+        }
+
+        final encryptedPayload = await e2ee.encryptOutgoingMessage(
+          target.id,
+          text: dec.text.trim().isEmpty ? null : dec.text,
+          attachments: newMetas,
+        );
+        await ref.read(apiClientProvider).post(
+              '/api/conversations/${target.id}/messages',
+              data: {
+                'clientMessageId': generateUuidV4(),
+                'content': encryptedPayload,
+                'isEncrypted': true,
+                if (newMediaIds.isNotEmpty) 'mediaIds': newMediaIds,
+              },
+            );
+      } else {
+        await ref.read(apiClientProvider).post(
+              '/api/conversations/${target.id}/messages/forward',
+              data: {
+                'sourceMessageId': message.id,
+                'clientMessageId': generateUuidV4(),
+              },
+            );
+      }
       if (target.id == widget.conversationId) {
         ref.invalidate(messagesProvider(widget.conversationId));
       }
@@ -685,13 +908,19 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                           ),
                           for (final item in value.pinned)
                             ListTile(
-                              title: Text(
-                                item.message.isDeleted
-                                    ? l10n.t('chat_recalled')
-                                    : (item.message.content ?? l10n.t('chat_image')),
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                              title: item.message.isDeleted
+                                  ? Text(
+                                      l10n.t('chat_recalled'),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                    )
+                                  : _EncryptedPreviewInline(
+                                      conversationId: widget.conversationId,
+                                      rawContent: item.message.content,
+                                      isEncrypted: item.message.isEncrypted,
+                                      fallbackLabel: l10n.t('chat_image'),
+                                      maxLines: 2,
+                                    ),
                               subtitle: Text(
                                 '${l10n.t('chat_pinned_by')} ${item.pinnedByDisplayName}',
                               ),
@@ -889,9 +1118,23 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               ListTile(
                 leading: const Icon(Icons.copy),
                 title: Text(l10n.t('chat_copy')),
-                onTap: () {
+                onTap: () async {
                   Navigator.of(sheetContext).pop();
-                  unawaited(Clipboard.setData(ClipboardData(text: message.content!)));
+                  var toCopy = message.content!;
+                  if (message.isEncrypted ||
+                      E2eeCrypto.parseE2eeEnvelope(toCopy) != null) {
+                    final dec = await ref
+                        .read(e2eeControllerProvider.notifier)
+                        .decryptMessageContent(
+                          widget.conversationId,
+                          toCopy,
+                          isEncryptedHint: true,
+                        );
+                    if (!dec.failed && dec.text.trim().isNotEmpty) {
+                      toCopy = dec.text;
+                    }
+                  }
+                  await Clipboard.setData(ClipboardData(text: toCopy));
                 },
               ),
             if (editable)
@@ -900,7 +1143,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 title: Text(l10n.t('chat_edit')),
                 onTap: () {
                   Navigator.of(sheetContext).pop();
-                  _startEdit(message);
+                  unawaited(_startEdit(message));
                 },
               ),
             if (editable)
@@ -910,6 +1153,24 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 onTap: () {
                   Navigator.of(sheetContext).pop();
                   unawaited(_recall(message));
+                },
+              ),
+            if (!isMine && !message.isDeleted && message.type != 'System')
+              ListTile(
+                leading: Icon(
+                  Icons.flag_outlined,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+                title: Text(l10n.t('report_action')),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  unawaited(
+                    showReportSheet(
+                      context,
+                      targetType: 'Message',
+                      targetId: message.id,
+                    ),
+                  );
                 },
               ),
           ],
@@ -927,15 +1188,42 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
+    final isE2ee = editing.isEncrypted ||
+        E2eeCrypto.parseE2eeEnvelope(editing.content) != null ||
+        ref.read(e2eeControllerProvider).isReady;
+
+    if (isE2ee && !await _ensureE2eeReadyForWrite()) {
+      return;
+    }
+
     setState(() => _sending = true);
     try {
+      String payloadContent = text;
+      var sendEncrypted = false;
+      if (isE2ee) {
+        payloadContent = await ref
+            .read(e2eeControllerProvider.notifier)
+            .encryptOutgoingMessage(
+              widget.conversationId,
+              text: text,
+              attachments: _editingEncryptedAttachments,
+            );
+        sendEncrypted = true;
+      }
+
       await ref.read(apiClientProvider).patch(
             '/api/conversations/${widget.conversationId}/messages/${editing.id}',
-            data: {'content': text},
+            data: {
+              'content': payloadContent,
+              if (sendEncrypted) 'isEncrypted': true,
+            },
           );
       _controller.clear();
       if (mounted) {
-        setState(() => _editing = null);
+        setState(() {
+          _editing = null;
+          _editingEncryptedAttachments = const [];
+        });
       }
       ref.invalidate(messagesProvider(widget.conversationId));
       ref.invalidate(conversationsProvider);
@@ -963,32 +1251,69 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       return;
     }
 
+    if (!await _ensureE2eeReadyForWrite()) {
+      return;
+    }
+    if (!mounted) return;
+
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _sending = true);
 
     try {
       final mediaIds = <String>[];
+      final encryptedMetas = <EncryptedAttachmentMeta>[];
       final pending = _pendingAttachment;
       if (pending != null) {
         setState(() => _uploading = true);
-        final asset = await ref.read(mediaServiceProvider).uploadPath(
-              path: pending.path,
-              fileName: pending.fileName,
-              context: 'Message',
-              sizeBytes: pending.sizeBytes,
+        final plainBytes = await File(pending.path).readAsBytes();
+        if (plainBytes.length > E2eeCrypto.maxEncryptedFileBytes) {
+          throw const ApiException(code: 'MEDIA_TOO_LARGE');
+        }
+        final mimeType = MediaService.mimeTypeForFileName(pending.fileName) ??
+            (pending.resourceType == 'Image'
+                ? 'image/jpeg'
+                : pending.resourceType == 'Video'
+                    ? 'video/mp4'
+                    : 'application/octet-stream');
+        final cenc = await E2eeCrypto.encryptBytesToCenc(plainBytes);
+        final asset = await ref.read(mediaServiceProvider).uploadEncryptedBytes(
+              cenc.encryptedBytes,
+              logicalResourceType: pending.resourceType,
+              originalFileName: pending.fileName,
+              originalMimeType: mimeType,
             );
         mediaIds.add(asset.id);
+        encryptedMetas.add(
+          EncryptedAttachmentMeta(
+            mediaId: asset.id,
+            key: cenc.keyBase64,
+            iv: cenc.ivBase64,
+            mimeType: mimeType,
+            name: pending.fileName,
+            size: plainBytes.length,
+            resourceType: pending.resourceType,
+          ),
+        );
         if (mounted) {
           setState(() => _uploading = false);
         }
       }
 
+      final cipherPayload = await ref
+          .read(e2eeControllerProvider.notifier)
+          .encryptOutgoingMessage(
+            widget.conversationId,
+            text: text.isEmpty ? null : text,
+            attachments: encryptedMetas,
+          );
+
       await ref.read(apiClientProvider).post(
         '/api/conversations/${widget.conversationId}/messages',
         data: {
           'clientMessageId': generateUuidV4(),
-          if (text.isNotEmpty) 'content': text,
+          'content': cipherPayload,
+          'isEncrypted': true,
           if (mediaIds.isNotEmpty) 'mediaIds': mediaIds,
           if (_replyTo != null) 'replyToMessageId': _replyTo!.id,
         },
@@ -1193,6 +1518,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final isBlockedByMe = detailValue?.isBlockedByMe ?? false;
     final isBlockedByPeer = detailValue?.isBlockedByPeer ?? false;
     final isBlocked = isBlockedByMe || isBlockedByPeer;
+    final e2eeState = ref.watch(e2eeControllerProvider);
+    final pinnedValue = ref.watch(pinnedMessagesProvider(widget.conversationId)).asData?.value;
+    final pinnedCount = pinnedValue?.pinned.length ?? 0;
+
+    ref.listen<E2eeState>(e2eeControllerProvider, (previous, next) {
+      if (previous?.status != E2eeStatus.ready && next.isReady) {
+        unawaited(
+          ref.read(e2eeControllerProvider.notifier).syncConversationKeys(widget.conversationId),
+        );
+      }
+    });
 
     // Tin mới (hoặc mở khung chat) → đánh dấu đã đọc; server chỉ tiến mốc nên gọi lại vô hại.
     ref.listen(messagesProvider(widget.conversationId), (previous, next) {
@@ -1262,11 +1598,45 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  if (e2eeState.isReady) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10B981).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: const Color(0xFF10B981).withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.lock_outline, size: 10.5, color: Color(0xFF059669)),
+                          SizedBox(width: 2),
+                          Text(
+                            'E2EE',
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFF059669),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
               ),
               if (statusText != null)
                 Text(
@@ -1327,103 +1697,113 @@ class _ChatPageState extends ConsumerState<ChatPage> {
               icon: const Icon(Icons.videocam),
             ),
           ],
-          PopupMenuButton<String>(
+          IconButton(
+            tooltip: l10n.t('chat_pinned'),
+            onPressed: () => unawaited(_showPinnedSheet()),
+            icon: pinnedCount > 0
+                ? Badge(
+                    label: Text('$pinnedCount'),
+                    child: const Icon(Icons.push_pin_outlined),
+                  )
+                : const Icon(Icons.push_pin_outlined),
+          ),
+          IconButton(
             tooltip: l10n.t('chat_more'),
-            onSelected: (value) {
-              switch (value) {
-                case 'group_info':
-                  unawaited(_openGroupInfo());
-                case 'media':
-                  unawaited(
-                    showConversationMediaSheet(
-                      context,
-                      conversationId: widget.conversationId,
-                    ),
-                  );
-                case 'pinned':
-                  unawaited(_showPinnedSheet());
-                case 'search':
-                  unawaited(_openSearch());
-                case 'mute':
-                  unawaited(_showMuteSheet());
-                case 'block':
-                  if (directPeer != null) {
-                    unawaited(_blockPeer(directPeer));
-                  }
-                case 'unblock':
-                  if (directPeer != null) {
-                    unawaited(_unblockPeer(directPeer));
-                  }
-              }
-            },
-            itemBuilder: (context) => [
-              if (detailValue?.isGroup == true)
-                PopupMenuItem(
-                  value: 'group_info',
-                  child: Text(l10n.t('chat_group_info')),
-                ),
-              PopupMenuItem(
-                value: 'media',
-                child: Text(l10n.t('chat_shared_media')),
+            onPressed: () => unawaited(
+              _showConversationMenuSheet(
+                detailValue: detailValue,
+                directPeer: directPeer,
+                isBlockedByMe: isBlockedByMe,
               ),
-              PopupMenuItem(value: 'pinned', child: Text(l10n.t('chat_pinned'))),
-              PopupMenuItem(
-                value: 'search',
-                child: Text(l10n.t('chat_search_in_conversation')),
-              ),
-              PopupMenuItem(value: 'mute', child: Text(l10n.t('chat_mute'))),
-              if (directPeer != null)
-                PopupMenuItem(
-                  value: isBlockedByMe ? 'unblock' : 'block',
-                  child: Text(
-                    isBlockedByMe ? l10n.t('block_unblock') : l10n.t('block_action'),
-                    style: TextStyle(
-                      color: isBlockedByMe ? colors.primary : colors.error,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-            ],
+            ),
+            icon: const Icon(Icons.more_vert),
           ),
         ],
       ),
       body: Column(
         children: [
           // Banner ghim (NC Ưu tiên 2): hiện số tin ghim + tin ghim mới nhất.
-          Consumer(
-            builder: (context, ref, _) {
-              final pinned =
-                  ref.watch(pinnedMessagesProvider(widget.conversationId)).asData?.value;
-              if (pinned == null || pinned.pinned.isEmpty) {
-                return const SizedBox.shrink();
-              }
-              final first = pinned.pinned.first.message;
-              return Material(
-                color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                child: InkWell(
-                  onTap: () => unawaited(_showPinnedSheet()),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.push_pin, size: 16),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            '${l10n.t('chat_pinned_count', {'count': '${pinned.pinned.length}'})}: '
-                            '${first.isDeleted ? l10n.t('chat_recalled') : (first.content ?? l10n.t('chat_image'))}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 12),
-                          ),
+          if (pinnedValue != null && pinnedValue.pinned.isNotEmpty)
+            Material(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              child: InkWell(
+                onTap: () => unawaited(_showPinnedSheet()),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.push_pin, size: 16),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Text(
+                              '${l10n.t('chat_pinned_count', {'count': '${pinnedValue.pinned.length}'})}: ',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                            ),
+                            Expanded(
+                              child: pinnedValue.pinned.first.message.isDeleted
+                                  ? Text(
+                                      l10n.t('chat_recalled'),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontSize: 12),
+                                    )
+                                  : _EncryptedPreviewInline(
+                                      conversationId: widget.conversationId,
+                                      rawContent: pinnedValue.pinned.first.message.content,
+                                      isEncrypted: pinnedValue.pinned.first.message.isEncrypted,
+                                      fallbackLabel: l10n.t('chat_image'),
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-              );
-            },
-          ),
+              ),
+            ),
+          if (e2eeState.status == E2eeStatus.needsSetup ||
+              e2eeState.status == E2eeStatus.needsUnlock)
+            Container(
+              color: colors.secondaryContainer.withValues(alpha: 0.7),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Row(
+                children: [
+                  Icon(Icons.lock_outline, size: 16, color: colors.onSecondaryContainer),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      l10n.t('e2ee_unlock_required'),
+                      style: TextStyle(fontSize: 12, color: colors.onSecondaryContainer),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton.tonal(
+                    onPressed: currentUserId.isEmpty
+                        ? null
+                        : () => unawaited(
+                              showE2eePinDialog(
+                                context,
+                                userId: currentUserId,
+                                isSetup: e2eeState.status == E2eeStatus.needsSetup,
+                              ),
+                            ),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      minimumSize: const Size(0, 30),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      l10n.t('e2ee_unlock_btn'),
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (_contextMessages != null)
             Container(
               color: Colors.amber.withValues(alpha: 0.15),
@@ -1584,15 +1964,33 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                           ),
                           const SizedBox(width: 6),
                           Expanded(
-                            child: Text(
-                              _editing != null
-                                  ? l10n.t('chat_editing')
-                                  : '${l10n.t('chat_reply_to')}: '
-                                      '${_replyTo?.content ?? l10n.t('chat_image')}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 12),
-                            ),
+                            child: _editing != null
+                                ? Text(
+                                    l10n.t('chat_editing'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(fontSize: 12),
+                                  )
+                                : Row(
+                                    children: [
+                                      Text(
+                                        '${l10n.t('chat_reply_to')}: ',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      Expanded(
+                                        child: _EncryptedPreviewInline(
+                                          conversationId: widget.conversationId,
+                                          rawContent: _replyTo?.content,
+                                          isEncrypted: _replyTo?.isEncrypted ?? false,
+                                          fallbackLabel: l10n.t('chat_image'),
+                                          style: const TextStyle(fontSize: 12),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                           ),
                           IconButton(
                             visualDensity: VisualDensity.compact,
@@ -1768,6 +2166,167 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       ),
     );
   }
+
+  Future<void> _showConversationMenuSheet({
+    required ConversationDetail? detailValue,
+    required ConversationPeer? directPeer,
+    required bool isBlockedByMe,
+  }) async {
+    final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final e2eeState = ref.read(e2eeControllerProvider);
+    final currentUserId = ref.read(sessionControllerProvider).user?.id ?? '';
+    final isMuted = detailValue?.isMuted ?? false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      builder: (sheetContext) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: Text(
+                  l10n.t('chat_menu_content'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: Text(l10n.t('chat_shared_media')),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  unawaited(
+                    showConversationMediaSheet(
+                      context,
+                      conversationId: widget.conversationId,
+                    ),
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.search),
+                title: Text(l10n.t('chat_search_in_conversation')),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  unawaited(_openSearch());
+                },
+              ),
+              ListTile(
+                leading: Icon(Icons.auto_awesome, color: colors.primary),
+                title: Text(l10n.t('ai_summarize_btn')),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  unawaited(_openAiSummarize());
+                },
+              ),
+              const Divider(height: 12),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: Text(
+                  l10n.t('chat_menu_settings'),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              if (detailValue?.isGroup == true)
+                ListTile(
+                  leading: const Icon(Icons.group_outlined),
+                  title: Text(l10n.t('chat_group_info')),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    unawaited(_openGroupInfo());
+                  },
+                ),
+              ListTile(
+                leading: Icon(
+                  Icons.verified_user_outlined,
+                  color: e2eeState.isReady ? const Color(0xFF059669) : colors.primary,
+                ),
+                title: Text(l10n.t('e2ee_badge')),
+                trailing: Chip(
+                  label: Text(
+                    e2eeState.isReady
+                        ? l10n.t('chat_e2ee_on_badge')
+                        : l10n.t('e2ee_unlock_btn'),
+                    style: const TextStyle(fontSize: 11.5),
+                  ),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  if (e2eeState.isReady) {
+                    unawaited(
+                      showE2eeSafetySheet(
+                        context,
+                        conversationId: widget.conversationId,
+                      ),
+                    );
+                  } else if (currentUserId.isNotEmpty) {
+                    unawaited(
+                      showE2eePinDialog(
+                        context,
+                        userId: currentUserId,
+                        isSetup: e2eeState.status == E2eeStatus.needsSetup,
+                      ),
+                    );
+                  }
+                },
+              ),
+              ListTile(
+                leading: Icon(
+                  isMuted ? Icons.notifications_off_outlined : Icons.notifications_outlined,
+                ),
+                title: Text(l10n.t('chat_notifications')),
+                trailing: Text(
+                  isMuted
+                      ? l10n.t('chat_notifications_muted')
+                      : l10n.t('chat_notifications_on'),
+                  style: TextStyle(fontSize: 12.5, color: colors.onSurfaceVariant),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  unawaited(_showMuteSheet());
+                },
+              ),
+              if (directPeer != null)
+                ListTile(
+                  leading: Icon(
+                    isBlockedByMe ? Icons.check_circle_outline : Icons.block,
+                    color: isBlockedByMe ? colors.primary : colors.error,
+                  ),
+                  title: Text(
+                    isBlockedByMe ? l10n.t('block_unblock') : l10n.t('block_action'),
+                    style: TextStyle(
+                      color: isBlockedByMe ? colors.primary : colors.error,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    if (isBlockedByMe) {
+                      unawaited(_unblockPeer(directPeer));
+                    } else {
+                      unawaited(_blockPeer(directPeer));
+                    }
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _MessageList extends StatelessWidget {
@@ -1876,7 +2435,7 @@ class _MessageList extends StatelessWidget {
   }
 }
 
-class _MessageBubble extends StatelessWidget {
+class _MessageBubble extends ConsumerWidget {
   const _MessageBubble({
     super.key,
     required this.message,
@@ -1905,9 +2464,10 @@ class _MessageBubble extends StatelessWidget {
   final String? highlightTerm;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
+    ref.watch(e2eeControllerProvider.select((s) => s.keyRevision));
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bubbleColor = isMine
         ? (isDark ? const Color(0xFF0EA5E9) : const Color(0xFF0284C7))
@@ -1955,6 +2515,7 @@ class _MessageBubble extends StatelessWidget {
                   ),
                   if (message.replyTo != null)
                     _QuoteBlock(
+                      conversationId: message.conversationId,
                       quote: message.replyTo!,
                       isMine: isMine,
                     ),
@@ -1999,55 +2560,62 @@ class _MessageBubble extends StatelessWidget {
                       for (final attachment in message.attachments)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 4),
-                          child: attachment.isVideo
-                              ? VideoAttachmentCard(
-                                  url: attachment.url,
-                                  thumbnailUrl: attachment.thumbnailUrl,
-                                  durationSeconds: attachment.durationSeconds,
-                                  title: attachment.originalFilename,
-                                  height: 165,
+                          child: attachment.isEncrypted
+                              ? _EncryptedAttachmentTile(
+                                  conversationId: message.conversationId,
+                                  attachment: attachment,
+                                  rawMessageContent: message.content,
+                                  isMine: isMine,
                                 )
-                              : attachment.isFile
-                                  ? FileAttachmentCard(
+                              : attachment.isVideo
+                                  ? VideoAttachmentCard(
                                       url: attachment.url,
-                                      fileName: attachment.originalFilename,
-                                      sizeBytes: attachment.sizeBytes,
-                                      isMine: isMine,
+                                      thumbnailUrl: attachment.thumbnailUrl,
+                                      durationSeconds: attachment.durationSeconds,
+                                      title: attachment.originalFilename,
+                                      height: 165,
                                     )
-                                  : GestureDetector(
-                                      onTap: () {
-                                        final imgs = message.attachments
-                                            .where((item) => item.isImage)
-                                            .map((item) => item.url)
-                                            .toList(growable: false);
-                                        final idx = imgs.indexOf(attachment.url);
-                                        unawaited(
-                                          showImageLightbox(
-                                            context,
-                                            urls: imgs,
-                                            initialIndex: idx < 0 ? 0 : idx,
-                                          ),
-                                        );
-                                      },
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(10),
-                                        child: Image.network(
-                                          AppConfig.resolveMediaUrl(attachment.url),
-                                          width: double.infinity,
-                                          height: 160,
-                                          fit: BoxFit.cover,
-                                          errorBuilder: (_, _, _) => Container(
-                                            height: 80,
-                                            alignment: Alignment.center,
-                                            color: colors.surfaceContainerHighest,
-                                            child: Icon(
-                                              Icons.broken_image_outlined,
-                                              color: colors.outline,
+                                  : attachment.isFile
+                                      ? FileAttachmentCard(
+                                          url: attachment.url,
+                                          fileName: attachment.originalFilename,
+                                          sizeBytes: attachment.sizeBytes,
+                                          isMine: isMine,
+                                        )
+                                      : GestureDetector(
+                                          onTap: () {
+                                            final imgs = message.attachments
+                                                .where((item) => item.isImage && !item.isEncrypted)
+                                                .map((item) => item.url)
+                                                .toList(growable: false);
+                                            final idx = imgs.indexOf(attachment.url);
+                                            unawaited(
+                                              showImageLightbox(
+                                                context,
+                                                urls: imgs,
+                                                initialIndex: idx < 0 ? 0 : idx,
+                                              ),
+                                            );
+                                          },
+                                          child: ClipRRect(
+                                            borderRadius: BorderRadius.circular(10),
+                                            child: Image.network(
+                                              AppConfig.resolveMediaUrl(attachment.url),
+                                              width: double.infinity,
+                                              height: 160,
+                                              fit: BoxFit.cover,
+                                              errorBuilder: (_, _, _) => Container(
+                                                height: 80,
+                                                alignment: Alignment.center,
+                                                color: colors.surfaceContainerHighest,
+                                                child: Icon(
+                                                  Icons.broken_image_outlined,
+                                                  color: colors.outline,
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    ),
                         ),
                     ],
                     if (message.content != null)
@@ -2071,26 +2639,12 @@ class _MessageBubble extends StatelessWidget {
                                 ),
                               ],
                             )
-                          : Text.rich(
-                              TextSpan(
-                                children: [
-                                  for (final segment in splitHighlight(
-                                    message.content!,
-                                    highlightTerm,
-                                  ))
-                                    TextSpan(
-                                      text: segment.text,
-                                      style: segment.match
-                                          ? const TextStyle(
-                                              backgroundColor: Color(0xFFFFE082),
-                                              color: Colors.black,
-                                              fontWeight: FontWeight.w600,
-                                            )
-                                          : null,
-                                    ),
-                                ],
-                              ),
-                              style: TextStyle(color: textColor, fontSize: 15),
+                          : _EncryptedMessageText(
+                              conversationId: message.conversationId,
+                              rawContent: message.content!,
+                              isEncrypted: message.isEncrypted,
+                              textColor: textColor,
+                              highlightTerm: highlightTerm,
                             ),
                   ],
                   const SizedBox(height: 3),
@@ -2200,14 +2754,19 @@ class _MessageBubble extends StatelessWidget {
 }
 
 /// Khối trích dẫn tin được phản hồi trong bong bóng.
-class _QuoteBlock extends StatelessWidget {
-  const _QuoteBlock({required this.quote, required this.isMine});
+class _QuoteBlock extends ConsumerWidget {
+  const _QuoteBlock({
+    required this.conversationId,
+    required this.quote,
+    required this.isMine,
+  });
 
+  final String conversationId;
   final MessageQuote quote;
   final bool isMine;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
     final textColor = isMine ? Colors.white : colors.onSurface;
@@ -2235,16 +2794,573 @@ class _QuoteBlock extends StatelessWidget {
               color: textColor,
             ),
           ),
-          Text(
-            quote.isDeleted ? l10n.t('chat_recalled') : (quote.contentPreview ?? l10n.t('chat_image')),
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 11,
-              color: textColor.withValues(alpha: 0.8),
+          if (quote.isDeleted)
+            Text(
+              l10n.t('chat_recalled'),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                color: textColor.withValues(alpha: 0.8),
+              ),
+            )
+          else
+            _EncryptedPreviewInline(
+              conversationId: conversationId,
+              rawContent: quote.contentPreview,
+              isEncrypted: quote.isEncrypted,
+              fallbackLabel: l10n.t('chat_image'),
+              maxLines: 2,
+              style: TextStyle(
+                fontSize: 11,
+                color: textColor.withValues(alpha: 0.8),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _EncryptedPreviewInline extends ConsumerStatefulWidget {
+  const _EncryptedPreviewInline({
+    required this.conversationId,
+    required this.rawContent,
+    required this.isEncrypted,
+    required this.fallbackLabel,
+    this.maxLines = 1,
+    this.style,
+  });
+
+  final String conversationId;
+  final String? rawContent;
+  final bool isEncrypted;
+  final String fallbackLabel;
+  final int maxLines;
+  final TextStyle? style;
+
+  @override
+  ConsumerState<_EncryptedPreviewInline> createState() =>
+      _EncryptedPreviewInlineState();
+}
+
+class _EncryptedPreviewInlineState extends ConsumerState<_EncryptedPreviewInline> {
+  String? _resolved;
+  bool _failed = false;
+  int _lastRev = -1;
+
+  bool get _needsDecrypt =>
+      widget.rawContent != null &&
+      widget.rawContent!.isNotEmpty &&
+      (widget.isEncrypted || E2eeCrypto.parseE2eeEnvelope(widget.rawContent) != null);
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(covariant _EncryptedPreviewInline oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.rawContent != widget.rawContent ||
+        oldWidget.conversationId != widget.conversationId) {
+      _resolved = null;
+      _failed = false;
+      _resolve();
+    }
+  }
+
+  Future<void> _resolve() async {
+    if (!_needsDecrypt) return;
+    final e2ee = ref.read(e2eeControllerProvider.notifier);
+    final cached = e2ee.getCachedDecrypted(widget.conversationId, widget.rawContent);
+    if (cached != null) {
+      if (mounted) {
+        setState(() {
+          _failed = cached.failed;
+          _resolved = cached.text;
+        });
+      }
+      return;
+    }
+
+    final result = await e2ee.decryptMessageContent(
+      widget.conversationId,
+      widget.rawContent,
+      isEncryptedHint: true,
+    );
+    if (!mounted) return;
+    setState(() {
+      _failed = result.failed;
+      _resolved = result.text;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final rev = ref.watch(e2eeControllerProvider.select((s) => s.keyRevision));
+    if (_lastRev != rev) {
+      _lastRev = rev;
+      if (_needsDecrypt && _resolved == null) {
+        Future.microtask(_resolve);
+      }
+    }
+
+    String display;
+    if (!_needsDecrypt) {
+      display = widget.rawContent?.trim().isNotEmpty == true
+          ? widget.rawContent!.trim()
+          : widget.fallbackLabel;
+    } else if (_failed) {
+      display = l10n.t('e2ee_encrypted_preview');
+    } else if (_resolved != null && _resolved!.trim().isNotEmpty) {
+      display = _resolved!.trim();
+    } else {
+      display = l10n.t('e2ee_encrypted_preview');
+    }
+
+    return Text(
+      display,
+      maxLines: widget.maxLines,
+      overflow: TextOverflow.ellipsis,
+      style: widget.style,
+    );
+  }
+}
+
+class _EncryptedMessageText extends ConsumerStatefulWidget {
+  const _EncryptedMessageText({
+    required this.conversationId,
+    required this.rawContent,
+    required this.isEncrypted,
+    required this.textColor,
+    this.highlightTerm,
+  });
+
+  final String conversationId;
+  final String rawContent;
+  final bool isEncrypted;
+  final Color textColor;
+  final String? highlightTerm;
+
+  @override
+  ConsumerState<_EncryptedMessageText> createState() =>
+      _EncryptedMessageTextState();
+}
+
+class _EncryptedMessageTextState extends ConsumerState<_EncryptedMessageText> {
+  DecryptedMessageResult? _result;
+  int _lastRev = -1;
+
+  bool get _needsDecrypt =>
+      widget.isEncrypted || E2eeCrypto.parseE2eeEnvelope(widget.rawContent) != null;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(covariant _EncryptedMessageText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.rawContent != widget.rawContent ||
+        oldWidget.conversationId != widget.conversationId) {
+      _result = null;
+      _resolve();
+    }
+  }
+
+  Future<void> _resolve() async {
+    if (!_needsDecrypt) return;
+    final e2ee = ref.read(e2eeControllerProvider.notifier);
+    final cached = e2ee.getCachedDecrypted(widget.conversationId, widget.rawContent);
+    if (cached != null && !cached.failed) {
+      if (mounted) setState(() => _result = cached);
+      return;
+    }
+
+    final decrypted = await e2ee.decryptMessageContent(
+      widget.conversationId,
+      widget.rawContent,
+      isEncryptedHint: true,
+    );
+    if (!mounted) return;
+    setState(() => _result = decrypted);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final rev = ref.watch(e2eeControllerProvider.select((s) => s.keyRevision));
+    if (_lastRev != rev) {
+      _lastRev = rev;
+      if (_needsDecrypt) {
+        Future.microtask(_resolve);
+      }
+    }
+
+    if (!_needsDecrypt) {
+      return _buildHighlightedText(widget.rawContent);
+    }
+
+    final res = _result ??
+        ref
+            .read(e2eeControllerProvider.notifier)
+            .getCachedDecrypted(widget.conversationId, widget.rawContent);
+
+    if (res == null) {
+      return Text(
+        l10n.t('e2ee_decrypting'),
+        style: TextStyle(
+          color: widget.textColor.withValues(alpha: 0.72),
+          fontStyle: FontStyle.italic,
+          fontSize: 13.5,
+        ),
+      );
+    }
+
+    if (res.failed) {
+      return Text(
+        l10n.t('e2ee_cannot_decrypt'),
+        style: TextStyle(
+          color: widget.textColor.withValues(alpha: 0.78),
+          fontStyle: FontStyle.italic,
+          fontSize: 13.5,
+        ),
+      );
+    }
+
+    if (res.text.trim().isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return _buildHighlightedText(res.text);
+  }
+
+  Widget _buildHighlightedText(String content) {
+    return Text.rich(
+      TextSpan(
+        children: [
+          for (final segment in splitHighlight(content, widget.highlightTerm))
+            TextSpan(
+              text: segment.text,
+              style: segment.match
+                  ? const TextStyle(
+                      backgroundColor: Color(0xFFFFE082),
+                      color: Colors.black,
+                      fontWeight: FontWeight.w600,
+                    )
+                  : null,
+            ),
+        ],
+      ),
+      style: TextStyle(color: widget.textColor, fontSize: 15),
+    );
+  }
+}
+
+class _EncryptedAttachmentTile extends ConsumerStatefulWidget {
+  const _EncryptedAttachmentTile({
+    required this.conversationId,
+    required this.attachment,
+    required this.rawMessageContent,
+    required this.isMine,
+  });
+
+  final String conversationId;
+  final MessageAttachment attachment;
+  final String? rawMessageContent;
+  final bool isMine;
+
+  @override
+  ConsumerState<_EncryptedAttachmentTile> createState() =>
+      _EncryptedAttachmentTileState();
+}
+
+class _EncryptedAttachmentTileState extends ConsumerState<_EncryptedAttachmentTile> {
+  File? _file;
+  EncryptedAttachmentMeta? _meta;
+  bool _loading = true;
+  bool _failed = false;
+  int _lastRev = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_resolve());
+  }
+
+  @override
+  void didUpdateWidget(covariant _EncryptedAttachmentTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.attachment.mediaId != widget.attachment.mediaId ||
+        oldWidget.rawMessageContent != widget.rawMessageContent) {
+      _file = null;
+      _meta = null;
+      _loading = true;
+      _failed = false;
+      unawaited(_resolve());
+    }
+  }
+
+  Future<void> _resolve() async {
+    final e2ee = ref.read(e2eeControllerProvider.notifier);
+    final mediaId = widget.attachment.mediaId;
+    if (mediaId == null || mediaId.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _failed = true;
+        });
+      }
+      return;
+    }
+
+    var meta = e2ee.getAttachmentMeta(mediaId);
+    if (meta == null && widget.rawMessageContent != null) {
+      final dec = await e2ee.decryptMessageContent(
+        widget.conversationId,
+        widget.rawMessageContent,
+        isEncryptedHint: true,
+      );
+      if (!dec.failed) {
+        for (final item in dec.attachments) {
+          if (item.mediaId == mediaId) {
+            meta = item;
+            break;
+          }
+        }
+      }
+    }
+
+    if (meta == null) {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _failed = true;
+        });
+      }
+      return;
+    }
+
+    if (widget.attachment.isFile) {
+      if (mounted) {
+        setState(() {
+          _meta = meta;
+          _loading = false;
+          _failed = false;
+        });
+      }
+      return;
+    }
+
+    try {
+      final file = await e2ee.resolveDecryptedMediaFile(
+        mediaId: mediaId,
+        url: widget.attachment.url,
+        fallbackFileName: meta.name,
+      );
+      if (!mounted) return;
+      setState(() {
+        _meta = meta;
+        _file = file;
+        _loading = false;
+        _failed = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _meta = meta;
+        _loading = false;
+        _failed = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final rev = ref.watch(e2eeControllerProvider.select((s) => s.keyRevision));
+    if (_lastRev != rev) {
+      _lastRev = rev;
+      if (_failed) {
+        Future.microtask(_resolve);
+      }
+    }
+
+    final textColor = widget.isMine ? Colors.white : colors.onSurface;
+    final subColor = widget.isMine ? Colors.white70 : colors.onSurfaceVariant;
+
+    if (_loading) {
+      return Container(
+        height: 64,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: widget.isMine
+              ? Colors.white.withValues(alpha: 0.14)
+              : colors.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              l10n.t('e2ee_decrypting_media'),
+              style: TextStyle(fontSize: 12.5, color: textColor),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_failed) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: widget.isMine
+              ? Colors.white.withValues(alpha: 0.14)
+              : colors.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.lock_outline, size: 18, color: subColor),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                l10n.t('e2ee_cannot_decrypt_media'),
+                style: TextStyle(fontSize: 12.5, color: subColor),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final meta = _meta;
+    if (widget.attachment.isFile) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () async {
+          final resolvedMeta = meta;
+          if (resolvedMeta == null) return;
+          try {
+            final file = _file ??
+                await ref.read(e2eeControllerProvider.notifier).resolveDecryptedMediaFile(
+                      mediaId: resolvedMeta.mediaId,
+                      url: widget.attachment.url,
+                      fallbackFileName: resolvedMeta.name,
+                    );
+            _file = file;
+            if (!context.mounted) return;
+            await openLocalMediaFile(context, file);
+          } catch (_) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(l10n.t('e2ee_cannot_decrypt_media'))),
+              );
+            }
+          }
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: widget.isMine
+                ? Colors.white.withValues(alpha: 0.14)
+                : colors.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(12),
+            border: widget.isMine ? null : Border.all(color: colors.outlineVariant),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.insert_drive_file_outlined,
+                size: 22,
+                color: widget.isMine ? Colors.white : colors.primary,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      meta?.name ?? widget.attachment.originalFilename ?? l10n.t('chat_file'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: textColor,
+                      ),
+                    ),
+                    Text(
+                      MediaService.formatFileSize(meta?.size ?? widget.attachment.sizeBytes),
+                      style: TextStyle(fontSize: 11, color: subColor),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(Icons.download_outlined, size: 18, color: subColor),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final file = _file!;
+    if (widget.attachment.isVideo) {
+      return GestureDetector(
+        onTap: () => unawaited(
+          showLocalVideoPlayerDialog(
+            context,
+            file: file,
+            title: meta?.name ?? widget.attachment.originalFilename,
+          ),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            width: double.infinity,
+            height: 165,
+            color: const Color(0xFF0F172A),
+            child: const Center(
+              child: Icon(Icons.play_circle_fill, color: Colors.white, size: 46),
             ),
           ),
-        ],
+        ),
+      );
+    }
+
+    return GestureDetector(
+      onTap: () => unawaited(
+        showLocalImageLightbox(
+          context,
+          file: file,
+          caption: meta?.name,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.file(
+          file,
+          width: double.infinity,
+          height: 160,
+          fit: BoxFit.cover,
+        ),
       ),
     );
   }

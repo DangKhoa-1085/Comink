@@ -74,6 +74,7 @@ class LastMessagePreview {
     required this.type,
     required this.createdAt,
     this.isDeleted = false,
+    this.isEncrypted = false,
   });
 
   final String id;
@@ -82,6 +83,7 @@ class LastMessagePreview {
   final String type;
   final DateTime createdAt;
   final bool isDeleted;
+  final bool isEncrypted;
 
   factory LastMessagePreview.fromJson(Map<String, dynamic> json) => LastMessagePreview(
         id: (json['id'] ?? '').toString(),
@@ -91,6 +93,7 @@ class LastMessagePreview {
         createdAt: DateTime.tryParse((json['createdAt'] ?? '').toString())?.toLocal() ??
             DateTime.now(),
         isDeleted: json['isDeleted'] == true,
+        isEncrypted: json['isEncrypted'] == true,
       );
 }
 
@@ -280,6 +283,7 @@ class MessageAttachment {
     this.originalFilename,
     this.sizeBytes = 0,
     this.durationSeconds,
+    this.isEncrypted = false,
   });
 
   final String url;
@@ -292,6 +296,7 @@ class MessageAttachment {
   final String? originalFilename;
   final int sizeBytes;
   final double? durationSeconds;
+  final bool isEncrypted;
 
   bool get isVideo => resourceType == 'Video';
   bool get isFile => resourceType == 'File';
@@ -312,6 +317,7 @@ class MessageAttachment {
         durationSeconds: json['durationSeconds'] is num
             ? (json['durationSeconds'] as num).toDouble()
             : double.tryParse(json['durationSeconds']?.toString() ?? ''),
+        isEncrypted: json['isEncrypted'] == true,
       );
 }
 
@@ -324,6 +330,7 @@ class MessageQuote {
     required this.type,
     required this.isDeleted,
     this.contentPreview,
+    this.isEncrypted = false,
   });
 
   final String messageId;
@@ -332,6 +339,7 @@ class MessageQuote {
   final String? contentPreview;
   final String type;
   final bool isDeleted;
+  final bool isEncrypted;
 
   factory MessageQuote.fromJson(Map<String, dynamic> json) => MessageQuote(
         messageId: (json['messageId'] ?? '').toString(),
@@ -342,6 +350,7 @@ class MessageQuote {
             : json['contentPreview'].toString(),
         type: (json['type'] ?? 'Text').toString(),
         isDeleted: json['isDeleted'] == true,
+        isEncrypted: json['isEncrypted'] == true,
       );
 }
 
@@ -402,6 +411,7 @@ class ChatMessage {
     this.editedAt,
     this.deletedAt,
     this.reactions = const [],
+    this.isEncrypted = false,
   });
 
   final String id;
@@ -419,6 +429,7 @@ class ChatMessage {
   /// Khác null = tin đã bị thu hồi; nội dung/tệp/cảm xúc đã rỗng.
   final DateTime? deletedAt;
   final List<ChatReaction> reactions;
+  final bool isEncrypted;
 
   bool get isDeleted => deletedAt != null;
 
@@ -449,6 +460,7 @@ class ChatMessage {
             .whereType<Map>()
             .map((item) => ChatReaction.fromJson(item.cast<String, dynamic>()))
             .toList(growable: false),
+        isEncrypted: json['isEncrypted'] == true,
       );
 }
 

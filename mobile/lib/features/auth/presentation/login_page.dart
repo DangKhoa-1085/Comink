@@ -139,8 +139,25 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                             if (session.errorCode != null) ...[
                               const SizedBox(height: 14),
                               _ErrorBanner(message: l10n.error(session.errorCode)),
+                              if (session.errorCode == 'AUTH_EMAIL_NOT_VERIFIED')
+                                Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: TextButton(
+                                    onPressed: () => context.go('/verify-email'),
+                                    child: Text(l10n.t('auth_go_verify_email')),
+                                  ),
+                                ),
                             ],
-                            const SizedBox(height: 20),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: session.loading
+                                    ? null
+                                    : () => context.go('/forgot-password'),
+                                child: Text(l10n.t('auth_forgot_password')),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
                             FilledButton(
                               style: FilledButton.styleFrom(
                                 minimumSize: const Size.fromHeight(48),

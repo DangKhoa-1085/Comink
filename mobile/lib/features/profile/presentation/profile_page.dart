@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../core/config/app_config.dart';
@@ -549,6 +550,22 @@ class _ProfileContentState extends ConsumerState<_ProfileContent> {
                 value: messageAlertsEnabled,
                 onChanged: (value) =>
                     ref.read(messageAlertSettingsProvider.notifier).setEnabled(value),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.shield_outlined),
+                title: Text(l10n.t('privacy_title')),
+                subtitle: Text(l10n.t('privacy_subtitle'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/settings/privacy'),
+              ),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.devices_outlined),
+                title: Text(l10n.t('sessions_title')),
+                subtitle: Text(l10n.t('sessions_subtitle'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => context.push('/settings/sessions'),
               ),
             ],
           ),

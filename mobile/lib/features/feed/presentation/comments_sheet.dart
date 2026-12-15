@@ -7,6 +7,8 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/network/providers.dart';
 import '../../../core/widgets/app_avatar.dart';
 import '../../../core/widgets/states.dart';
+import '../../auth/data/session_controller.dart';
+import '../../reports/report_sheet.dart';
 import '../data/comment_providers.dart';
 import '../data/feed_providers.dart';
 import '../domain/comment.dart';
@@ -228,6 +230,8 @@ class _CommentTileState extends ConsumerState<_CommentTile> {
     final l10n = AppLocalizations.of(context);
     final comment = widget.comment;
     final colors = Theme.of(context).colorScheme;
+    final currentUserId = ref.watch(sessionControllerProvider).user?.id;
+    final isOwn = currentUserId != null && currentUserId == comment.author.id;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -279,7 +283,8 @@ class _CommentTileState extends ConsumerState<_CommentTile> {
                       ),
                       child: Text(l10n.t('comment_reply'), style: const TextStyle(fontSize: 12)),
                     ),
-                    if (comment.replyCount > 0)
+                    if (comment.replyCount > 0) ...[
+                      const SizedBox(width: 10),
                       TextButton(
                         onPressed: () => setState(() => _showReplies = !_showReplies),
                         style: TextButton.styleFrom(
@@ -292,6 +297,27 @@ class _CommentTileState extends ConsumerState<_CommentTile> {
                           style: const TextStyle(fontSize: 12),
                         ),
                       ),
+                    ],
+                    if (!isOwn) ...[
+                      const SizedBox(width: 10),
+                      TextButton(
+                        onPressed: () => showReportSheet(
+                          context,
+                          targetType: 'Comment',
+                          targetId: comment.id,
+                        ),
+                        style: TextButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          minimumSize: const Size(0, 28),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          foregroundColor: colors.onSurfaceVariant,
+                        ),
+                        child: Text(
+                          l10n.t('report_action'),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
                 if (_showReplies) _RepliesList(commentId: comment.id),

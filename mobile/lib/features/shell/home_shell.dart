@@ -86,6 +86,13 @@ class HomeShell extends ConsumerWidget {
                     ),
                     const NotificationBell(),
                     _TopNavIcon(
+                      icon: Icons.auto_awesome_outlined,
+                      selectedIcon: Icons.auto_awesome,
+                      selected: _isActive('/ai'),
+                      tooltip: l10n.t('ai_title'),
+                      onPressed: () => context.push('/ai'),
+                    ),
+                    _TopNavIcon(
                       icon: Icons.person_outline,
                       selectedIcon: Icons.person,
                       selected: _isActive('/profile'),
@@ -244,6 +251,26 @@ class _SettingsSheet extends ConsumerWidget {
               onTap: () {
                 Navigator.of(context).pop();
                 context.go('/profile');
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.shield_outlined, color: colors.primary),
+              title: Text(l10n.t('privacy_title')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(context).pop();
+                context.push('/settings/privacy');
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.devices_outlined, color: colors.primary),
+              title: Text(l10n.t('sessions_title')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () {
+                Navigator.of(context).pop();
+                context.push('/settings/sessions');
               },
             ),
             const Divider(),

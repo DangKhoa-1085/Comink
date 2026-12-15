@@ -9,6 +9,8 @@ import '../../../core/widgets/app_avatar.dart';
 import '../../../core/widgets/states.dart';
 import '../../calls/domain/call_format.dart';
 import '../data/chat_providers.dart';
+import '../data/e2ee_crypto.dart';
+import '../data/e2ee_manager.dart';
 import '../domain/chat_models.dart';
 import '../domain/conversation_categories.dart';
 import 'create_group_dialog.dart';
@@ -672,7 +674,7 @@ class _ConversationTile extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final title = conversation.displayTitle;
     final lastMessage = conversation.lastMessage;
-    final preview = lastMessage == null
+    final staticPreview = lastMessage == null
         ? ''
         : (lastMessage.isDeleted
             ? l10n.t('chat_recalled')
@@ -685,6 +687,11 @@ class _ConversationTile extends StatelessWidget {
                         : lastMessage.type == 'Call'
                             ? formatCallMessage(lastMessage.preview, l10n)
                             : lastMessage.preview);
+    final isEncryptedPreview = lastMessage != null &&
+        !lastMessage.isDeleted &&
+        lastMessage.type != 'Call' &&
+        (lastMessage.isEncrypted ||
+            E2eeCrypto.parseE2eeEnvelope(lastMessage.preview) != null);
 
     return Card(
       child: ListTile(
@@ -774,15 +781,25 @@ class _ConversationTile extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              preview,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: conversation.hasUnread ? colors.onSurface : colors.onSurfaceVariant,
-                fontWeight: conversation.hasUnread ? FontWeight.w600 : FontWeight.w400,
+            if (isEncryptedPreview)
+              _EncryptedPreviewText(
+                conversationId: conversation.id,
+                rawPreview: lastMessage.preview,
+                style: TextStyle(
+                  color: conversation.hasUnread ? colors.onSurface : colors.onSurfaceVariant,
+                  fontWeight: conversation.hasUnread ? FontWeight.w600 : FontWeight.w400,
+                ),
+              )
+            else
+              Text(
+                staticPreview,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: conversation.hasUnread ? colors.onSurface : colors.onSurfaceVariant,
+                  fontWeight: conversation.hasUnread ? FontWeight.w600 : FontWeight.w400,
+                ),
               ),
-            ),
             if (conversation.category != null) ...[
               const SizedBox(height: 4),
               _CategoryBadge(categoryId: conversation.category!),
@@ -881,6 +898,89 @@ class _CategoryBadge extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _EncryptedPreviewText extends ConsumerStatefulWidget {
+  const _EncryptedPreviewText({
+    required this.conversationId,
+    required this.rawPreview,
+    required this.style,
+  });
+
+  final String conversationId;
+  final String rawPreview;
+  final TextStyle style;
+
+  @override
+  ConsumerState<_EncryptedPreviewText> createState() =>
+      _EncryptedPreviewTextState();
+}
+
+class _EncryptedPreviewTextState extends ConsumerState<_EncryptedPreviewText> {
+  String? _resolved;
+  int _lastRev = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(covariant _EncryptedPreviewText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.conversationId != widget.conversationId ||
+        oldWidget.rawPreview != widget.rawPreview) {
+      _resolved = null;
+      _resolve();
+    }
+  }
+
+  Future<void> _resolve() async {
+    final e2ee = ref.read(e2eeControllerProvider.notifier);
+    final cached = e2ee.getCachedDecrypted(widget.conversationId, widget.rawPreview);
+    if (cached != null && !cached.failed) {
+      if (mounted) {
+        setState(() => _resolved = cached.text);
+      }
+      return;
+    }
+
+    final result = await e2ee.decryptMessageContent(
+      widget.conversationId,
+      widget.rawPreview,
+      isEncryptedHint: true,
+    );
+    if (!mounted) return;
+    if (!result.failed) {
+      setState(() {
+        _resolved = result.text.trim().isNotEmpty ? result.text.trim() : null;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final rev = ref.watch(e2eeControllerProvider.select((s) => s.keyRevision));
+    if (_lastRev != rev) {
+      _lastRev = rev;
+      if (_resolved == null) {
+        Future.microtask(_resolve);
+      }
+    }
+
+    final display = (_resolved != null && _resolved!.isNotEmpty)
+        ? _resolved!
+        : l10n.t('e2ee_encrypted_preview');
+
+    return Text(
+      display,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: widget.style,
     );
   }
 }
