@@ -4,13 +4,13 @@ using Comink.Application.Social.Abstractions;
 namespace Comink.Api.Realtime;
 
 /// <summary>
-/// Quét mỗi 10 phút để dọn các khoảnh khắc Locket quá 24 giờ (<c>ExpiresAt &lt;= now</c>).
-/// Các truy vấn đọc cũng tự lọc <c>ExpiresAt &gt; now</c> nên người dùng không bao giờ thấy ảnh hết hạn,
-/// job nền này đảm bảo cột <c>deleted_at</c> được đồng bộ sạch trong CSDL.
+/// Quét mỗi 12 giờ để dọn các khoảnh khắc Locket quá 24 giờ (<c>ExpiresAt &lt;= now</c>) giúp Neon DB
+/// có đủ thời gian rảnh để tự ngủ (Scale-to-Zero). Các truy vấn đọc cũng tự lọc <c>ExpiresAt &gt; now</c>
+/// nên người dùng không bao giờ thấy ảnh hết hạn; job nền này đảm bảo cột <c>deleted_at</c> sạch trong CSDL.
 /// </summary>
 public class LocketExpiryCleanupService : BackgroundService
 {
-    private static readonly TimeSpan ScanInterval = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan ScanInterval = TimeSpan.FromHours(12);
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<LocketExpiryCleanupService> _logger;

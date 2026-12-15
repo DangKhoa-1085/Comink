@@ -250,6 +250,7 @@ public static class DependencyInjection
         services.Configure<Calls.LiveKitOptions>(configuration.GetSection(Calls.LiveKitOptions.SectionName));
         services.PostConfigure<Calls.LiveKitOptions>(options => options.ApplyEnvironmentFallbacks(configuration));
         services.AddSingleton<ICallProvider, Calls.LiveKitCallProvider>();
+        services.AddSingleton<ICallRingTimeoutTracker, Calls.CallRingTimeoutTracker>();
         services.AddScoped<ICallService, Calls.CallService>();
 
         // --- Thông báo / push FCM (Giai đoạn 6) ---

@@ -32,6 +32,8 @@ public class DeploymentConfigUnitTests
         Assert.Equal("p@ss!123", builder.Password);
         Assert.Equal(SslMode.Require, builder.SslMode);
         Assert.Equal(ChannelBinding.Require, builder.ChannelBinding);
+        Assert.Equal(0, builder.MinPoolSize);
+        Assert.Equal(60, builder.ConnectionIdleLifetime);
     }
 
     [Fact]

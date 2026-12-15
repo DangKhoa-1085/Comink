@@ -30,6 +30,7 @@ public class CallService : ICallService
     private readonly ILogger<CallService> _logger;
     private readonly INotificationService? _notifications;
     private readonly IChatNotifier? _chatNotifier;
+    private readonly ICallRingTimeoutTracker? _ringTimeoutTracker;
 
     public CallService(
         ApplicationDbContext db,
@@ -38,7 +39,8 @@ public class CallService : ICallService
         IOptions<LiveKitOptions> liveKit,
         ILogger<CallService> logger,
         INotificationService? notifications = null,
-        IChatNotifier? chatNotifier = null)
+        IChatNotifier? chatNotifier = null,
+        ICallRingTimeoutTracker? ringTimeoutTracker = null)
     {
         _db = db;
         _provider = provider;
@@ -47,6 +49,7 @@ public class CallService : ICallService
         _logger = logger;
         _notifications = notifications;
         _chatNotifier = chatNotifier;
+        _ringTimeoutTracker = ringTimeoutTracker;
     }
 
     /// <inheritdoc />
@@ -160,6 +163,9 @@ public class CallService : ICallService
             await _db.SaveChangesAsync(cancellationToken);
             return OperationResult<CallDto>.Failure(ErrorCodes.CallProviderUnavailable);
         }
+
+        // Đăng ký mốc hết hạn đổ chuông vào RAM để background service tự ngủ khi không có cuộc gọi.
+        _ringTimeoutTracker?.TrackRingingCall(call.Id, createdAt.AddSeconds(CallRules.RingTimeoutSeconds));
 
         var dto = await ToDtoAsync(call.Id, cancellationToken);
         var inviteeIds = memberIds.Where(id => id != currentUserId).ToList();
@@ -282,6 +288,7 @@ public class CallService : ICallService
         call.Status = CallStatus.InProgress;
 
         await _db.SaveChangesAsync(cancellationToken);
+        _ringTimeoutTracker?.UntrackCall(call.Id);
 
         var dto = await ToDtoAsync(call.Id, cancellationToken);
         await _notifier.CallUpdatedAsync(call.Participants.Select(p => p.UserId).ToList(), dto, cancellationToken);
@@ -717,6 +724,7 @@ public class CallService : ICallService
         }
 
         await _db.SaveChangesAsync(cancellationToken);
+        _ringTimeoutTracker?.UntrackCall(call.Id);
 
         // Room có thể đã tự xoá; EndRoomAsync không ném ra ngoài.
         await _provider.EndRoomAsync(call.RoomName, cancellationToken);
