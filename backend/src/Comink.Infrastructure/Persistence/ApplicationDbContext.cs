@@ -47,6 +47,8 @@ public class ApplicationDbContext : IdentityDbContext<
     public DbSet<ConversationMember> ConversationMembers => Set<ConversationMember>();
     public DbSet<Message> Messages => Set<Message>();
     public DbSet<MessageAttachment> MessageAttachments => Set<MessageAttachment>();
+    public DbSet<UserE2eeKey> UserE2eeKeys => Set<UserE2eeKey>();
+    public DbSet<ConversationE2eeKey> ConversationE2eeKeys => Set<ConversationE2eeKey>();
 
     // --- Nhắn tin nâng cao (Giai đoạn 7 — Ưu tiên 2, M7) ---
     public DbSet<MessageReaction> MessageReactions => Set<MessageReaction>();

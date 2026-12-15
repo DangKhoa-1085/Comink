@@ -428,6 +428,7 @@ try
     app.MapAlbumEndpoints();
     app.MapLocketEndpoints();
     app.MapMessagingEndpoints();
+    app.MapE2eeEndpoints();
     app.MapCallEndpoints();
     app.MapLiveKitWebhookEndpoints();
     app.MapNotificationEndpoints();

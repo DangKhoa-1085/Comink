@@ -37,7 +37,9 @@ public record RegisterMediaRequest(
     int? Height,
     string Context,
     string? OriginalFilename = null,
-    decimal? DurationSeconds = null);
+    decimal? DurationSeconds = null,
+    bool IsEncrypted = false,
+    string? ResourceType = null);
 
 /// <summary>Tài sản media trả về cho client.</summary>
 public record MediaAssetDto(
@@ -50,7 +52,8 @@ public record MediaAssetDto(
     string? MimeType = null,
     string? OriginalFilename = null,
     long SizeBytes = 0,
-    decimal? DurationSeconds = null);
+    decimal? DurationSeconds = null,
+    bool IsEncrypted = false);
 
 /// <summary>Một tệp trong kho tệp cá nhân của người dùng (NC 3.4).</summary>
 public record MyMediaItemDto(
@@ -65,7 +68,8 @@ public record MyMediaItemDto(
     int? Height,
     decimal? DurationSeconds,
     string Context,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    bool IsEncrypted = false);
 
 /// <summary>Thống kê dung lượng lưu trữ media của người dùng (hạn mức 2 GB).</summary>
 public record MediaUsageDto(
@@ -90,6 +94,18 @@ public static class MediaLimits
 
     /// <summary>Tổng hạn mức lưu trữ cho mỗi người dùng (2 GB).</summary>
     public const long MaxUserStorageBytes = 2L * 1024 * 1024 * 1024;
+
+    /// <summary>Đuôi tệp và MIME cho tệp đính kèm đã mã hóa đầu cuối trong tin nhắn.</summary>
+    public const string EncryptedBlobExtension = ".cenc";
+    public const string EncryptedBlobMimeType = "application/octet-stream";
+
+    public static bool IsEncryptedBlob(string? mimeType, string? fileName)
+    {
+        var ext = string.IsNullOrWhiteSpace(fileName) ? string.Empty : Path.GetExtension(fileName.Trim());
+        var normalized = mimeType?.Split(';', 2)[0].Trim().ToLowerInvariant() ?? string.Empty;
+        return string.Equals(ext, EncryptedBlobExtension, StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(normalized, "application/x-comink-encrypted", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>Định dạng ảnh được phép.</summary>
     public static readonly string[] AllowedImageMimeTypes =

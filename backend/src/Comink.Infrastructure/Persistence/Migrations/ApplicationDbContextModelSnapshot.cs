@@ -892,6 +892,72 @@ namespace Comink.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.ConversationE2eeKey", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ConversationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("conversation_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<int>("KeyVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("key_version");
+
+                    b.Property<string>("SenderPublicKeyJwk")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)")
+                        .HasColumnName("sender_public_key_jwk");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("WrapIv")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("wrap_iv");
+
+                    b.Property<string>("WrappedKey")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("character varying(1024)")
+                        .HasColumnName("wrapped_key");
+
+                    b.HasKey("Id")
+                        .HasName("pk_conversation_e2ee_keys");
+
+                    b.HasIndex("CreatedBy")
+                        .HasDatabaseName("ix_conversation_e2ee_keys_created_by");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_conversation_e2ee_keys_user_id");
+
+                    b.HasIndex("ConversationId", "UserId")
+                        .HasDatabaseName("ix_conversation_e2ee_keys_conversation_id_user_id");
+
+                    b.HasIndex("ConversationId", "KeyVersion", "UserId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_conversation_e2ee_keys_conversation_id_key_version_user_id");
+
+                    b.ToTable("conversation_e2ee_keys", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_conversation_e2ee_keys_version", "key_version >= 1");
+                        });
+                });
+
             modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.ConversationMember", b =>
                 {
                     b.Property<Guid>("ConversationId")
@@ -1237,6 +1303,12 @@ namespace Comink.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("height");
 
+                    b.Property<bool>("IsEncrypted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_encrypted");
+
                     b.Property<string>("MimeType")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1351,6 +1423,12 @@ namespace Comink.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("forwarded_from_message_id");
 
+                    b.Property<bool>("IsEncrypted")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_encrypted");
+
                     b.Property<Guid?>("ReplyToMessageId")
                         .HasColumnType("uuid")
                         .HasColumnName("reply_to_message_id");
@@ -1389,7 +1467,7 @@ namespace Comink.Infrastructure.Persistence.Migrations
 
                     b.ToTable("messages", null, t =>
                         {
-                            t.HasCheckConstraint("ck_messages_content_length", "content IS NULL OR char_length(content) <= 4000");
+                            t.HasCheckConstraint("ck_messages_content_length", "content IS NULL OR char_length(content) <= 24000");
 
                             t.HasCheckConstraint("ck_messages_type", "type IN ('Text', 'Image', 'Video', 'File', 'System', 'Call')");
                         });
@@ -1897,6 +1975,63 @@ namespace Comink.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.UserE2eeKey", b =>
+                {
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("EncryptedPrivateKey")
+                        .IsRequired()
+                        .HasMaxLength(8192)
+                        .HasColumnType("character varying(8192)")
+                        .HasColumnName("encrypted_private_key");
+
+                    b.Property<int>("KdfIterations")
+                        .HasColumnType("integer")
+                        .HasColumnName("kdf_iterations");
+
+                    b.Property<string>("KeyFingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key_fingerprint");
+
+                    b.Property<string>("KeyIv")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key_iv");
+
+                    b.Property<string>("KeySalt")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key_salt");
+
+                    b.Property<string>("PublicKeyJwk")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)")
+                        .HasColumnName("public_key_jwk");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("UserId")
+                        .HasName("pk_user_e2ee_keys");
+
+                    b.ToTable("user_e2ee_keys", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_user_e2ee_keys_kdf_iterations", "kdf_iterations >= 100000");
+                        });
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2304,6 +2439,36 @@ namespace Comink.Infrastructure.Persistence.Migrations
                     b.Navigation("LastMessage");
                 });
 
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.ConversationE2eeKey", b =>
+                {
+                    b.HasOne("Comink.Infrastructure.Persistence.Entities.Conversation", "Conversation")
+                        .WithMany()
+                        .HasForeignKey("ConversationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_conversation_e2ee_keys_conversations_conversation_id");
+
+                    b.HasOne("Comink.Infrastructure.Identity.ApplicationUser", "Creator")
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_conversation_e2ee_keys_asp_net_users_created_by");
+
+                    b.HasOne("Comink.Infrastructure.Identity.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_conversation_e2ee_keys_users_user_id");
+
+                    b.Navigation("Conversation");
+
+                    b.Navigation("Creator");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.ConversationMember", b =>
                 {
                     b.HasOne("Comink.Infrastructure.Persistence.Entities.Conversation", "Conversation")
@@ -2697,6 +2862,18 @@ namespace Comink.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_user_devices_users_user_id");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.UserE2eeKey", b =>
+                {
+                    b.HasOne("Comink.Infrastructure.Identity.ApplicationUser", "User")
+                        .WithOne()
+                        .HasForeignKey("Comink.Infrastructure.Persistence.Entities.UserE2eeKey", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_e2ee_keys_asp_net_users_user_id");
 
                     b.Navigation("User");
                 });

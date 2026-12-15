@@ -51,6 +51,7 @@ public class MediaAssetConfiguration : IEntityTypeConfiguration<MediaAsset>
             .IsRequired()
             .HasDefaultValue(MediaContext.Post);
 
+        builder.Property(m => m.IsEncrypted).IsRequired().HasDefaultValue(false);
         builder.Property(m => m.CreatedAt).IsRequired();
 
         builder.HasOne(m => m.Owner)

@@ -35,9 +35,15 @@ export const mediaApi = {
   },
 
   /** Tải tệp lên nơi lưu trữ (Cloudinary hoặc Local) và trả về metadata để đăng ký. */
-  async upload(signature: MediaSignature, file: File): Promise<LocalUploadResult> {
-    const resolvedMime = resolveFileMimeType(file)
-    const detectedKind = detectMediaKind(resolvedMime) ?? 'Image'
+  async upload(
+    signature: MediaSignature,
+    file: File,
+    options?: { isEncrypted?: boolean; resourceType?: MediaResourceType },
+  ): Promise<LocalUploadResult> {
+    const isEncrypted = Boolean(options?.isEncrypted)
+    const resolvedMime = isEncrypted ? 'application/octet-stream' : resolveFileMimeType(file)
+    const detectedKind =
+      options?.resourceType ?? (isEncrypted ? 'File' : (detectMediaKind(resolvedMime) ?? 'Image'))
 
     if (signature.provider === 'Cloudinary') {
       const form = new FormData()
@@ -61,9 +67,9 @@ export const mediaApi = {
       }>(signature.uploadUrl, form)
 
       const thumbnailUrl =
-        detectedKind === 'Image'
+        !isEncrypted && detectedKind === 'Image'
           ? data.secure_url
-          : detectedKind === 'Video'
+          : !isEncrypted && detectedKind === 'Video'
             ? deriveCloudinaryVideoThumbnail(data.secure_url)
             : null
 
@@ -74,12 +80,14 @@ export const mediaApi = {
         mimeType: resolvedMime || 'application/octet-stream',
         sizeBytes: data.bytes || file.size,
         thumbnailUrl,
-        originalFilename: file.name,
+        originalFilename: isEncrypted ? 'encrypted.cenc' : file.name,
         resourceType: detectedKind,
-        width: data.width ?? null,
-        height: data.height ?? null,
+        width: isEncrypted ? null : (data.width ?? null),
+        height: isEncrypted ? null : (data.height ?? null),
         durationSeconds:
-          typeof data.duration === 'number' ? Number(data.duration.toFixed(2)) : null,
+          !isEncrypted && typeof data.duration === 'number'
+            ? Number(data.duration.toFixed(2))
+            : null,
       }
     }
 
@@ -91,10 +99,11 @@ export const mediaApi = {
 
     return {
       ...data,
-      originalFilename: data.originalFilename ?? file.name,
-      resourceType: data.resourceType ?? detectedKind,
-      thumbnailUrl:
-        data.thumbnailUrl ?? (detectedKind === 'Image' ? data.url : null),
+      originalFilename: isEncrypted ? 'encrypted.cenc' : (data.originalFilename ?? file.name),
+      resourceType: options?.resourceType ?? data.resourceType ?? detectedKind,
+      thumbnailUrl: isEncrypted
+        ? null
+        : (data.thumbnailUrl ?? (detectedKind === 'Image' ? data.url : null)),
     }
   },
 

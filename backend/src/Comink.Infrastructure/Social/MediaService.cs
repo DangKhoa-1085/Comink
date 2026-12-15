@@ -4,6 +4,7 @@ using Comink.Application.Common.Interfaces;
 using Comink.Application.Social.Abstractions;
 using Comink.Application.Social.Dtos;
 using Comink.Domain.Enums;
+using Comink.Domain.Messaging;
 using Comink.Infrastructure.Persistence;
 using Comink.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -61,16 +62,34 @@ public class MediaService : IMediaService
             return OperationResult<LocalUploadResultDto>.Failure(ErrorCodes.ValidationFailed);
         }
 
-        var normalizedMime = MediaLimits.NormalizeMimeType(contentType, fileName);
-        var resourceTypeName = MediaLimits.ResolveResourceType(normalizedMime, fileName);
-        if (resourceTypeName is null || !MediaLimits.IsAllowedForContext(context, resourceTypeName))
-        {
-            return OperationResult<LocalUploadResultDto>.Failure(ErrorCodes.MediaUnsupportedType);
-        }
+        var isEncryptedBlob = string.Equals(context, "Message", StringComparison.Ordinal) &&
+                              MediaLimits.IsEncryptedBlob(contentType, fileName);
 
-        if (sizeBytes <= 0 || sizeBytes > MediaLimits.MaxBytesForResourceType(resourceTypeName))
+        string normalizedMime;
+        string resourceTypeName;
+        if (isEncryptedBlob)
         {
-            return OperationResult<LocalUploadResultDto>.Failure(ErrorCodes.MediaTooLarge);
+            normalizedMime = MediaLimits.EncryptedBlobMimeType;
+            resourceTypeName = "File";
+            if (sizeBytes <= 0 || sizeBytes > E2eeRules.MaxEncryptedMediaBytes)
+            {
+                return OperationResult<LocalUploadResultDto>.Failure(ErrorCodes.MediaTooLarge);
+            }
+        }
+        else
+        {
+            normalizedMime = MediaLimits.NormalizeMimeType(contentType, fileName);
+            var resolved = MediaLimits.ResolveResourceType(normalizedMime, fileName);
+            if (resolved is null || !MediaLimits.IsAllowedForContext(context, resolved))
+            {
+                return OperationResult<LocalUploadResultDto>.Failure(ErrorCodes.MediaUnsupportedType);
+            }
+
+            resourceTypeName = resolved;
+            if (sizeBytes <= 0 || sizeBytes > MediaLimits.MaxBytesForResourceType(resourceTypeName))
+            {
+                return OperationResult<LocalUploadResultDto>.Failure(ErrorCodes.MediaTooLarge);
+            }
         }
 
         var usedBytes = await GetUsedBytesAsync(currentUserId, cancellationToken);
@@ -113,16 +132,36 @@ public class MediaService : IMediaService
             return OperationResult<MediaAssetDto>.Failure(ErrorCodes.ValidationFailed);
         }
 
-        var normalizedMime = MediaLimits.NormalizeMimeType(request.MimeType, request.OriginalFilename);
-        var resourceTypeName = MediaLimits.ResolveResourceType(normalizedMime, request.OriginalFilename);
-        if (resourceTypeName is null || !MediaLimits.IsAllowedForContext(request.Context, resourceTypeName))
-        {
-            return OperationResult<MediaAssetDto>.Failure(ErrorCodes.MediaUnsupportedType);
-        }
+        var isEncryptedMedia = request.IsEncrypted &&
+                               string.Equals(request.Context, "Message", StringComparison.Ordinal);
 
-        if (request.SizeBytes <= 0 || request.SizeBytes > MediaLimits.MaxBytesForResourceType(resourceTypeName))
+        string normalizedMime;
+        string resourceTypeName;
+        if (isEncryptedMedia)
         {
-            return OperationResult<MediaAssetDto>.Failure(ErrorCodes.MediaTooLarge);
+            normalizedMime = MediaLimits.EncryptedBlobMimeType;
+            resourceTypeName = request.ResourceType is "Image" or "Video" or "File"
+                ? request.ResourceType
+                : "File";
+            if (request.SizeBytes <= 0 || request.SizeBytes > E2eeRules.MaxEncryptedMediaBytes)
+            {
+                return OperationResult<MediaAssetDto>.Failure(ErrorCodes.MediaTooLarge);
+            }
+        }
+        else
+        {
+            normalizedMime = MediaLimits.NormalizeMimeType(request.MimeType, request.OriginalFilename);
+            var resolved = MediaLimits.ResolveResourceType(normalizedMime, request.OriginalFilename);
+            if (resolved is null || !MediaLimits.IsAllowedForContext(request.Context, resolved))
+            {
+                return OperationResult<MediaAssetDto>.Failure(ErrorCodes.MediaUnsupportedType);
+            }
+
+            resourceTypeName = resolved;
+            if (request.SizeBytes <= 0 || request.SizeBytes > MediaLimits.MaxBytesForResourceType(resourceTypeName))
+            {
+                return OperationResult<MediaAssetDto>.Failure(ErrorCodes.MediaTooLarge);
+            }
         }
 
         if (string.IsNullOrWhiteSpace(request.ProviderPublicId) || string.IsNullOrWhiteSpace(request.Url))
@@ -151,7 +190,7 @@ public class MediaService : IMediaService
         }
 
         var resourceType = ParseResourceType(resourceTypeName);
-        var sanitizedFilename = SanitizeFilename(request.OriginalFilename);
+        var sanitizedFilename = isEncryptedMedia ? "encrypted.cenc" : SanitizeFilename(request.OriginalFilename);
 
         var asset = new MediaAsset
         {
@@ -159,15 +198,16 @@ public class MediaService : IMediaService
             Provider = provider,
             ProviderPublicId = request.ProviderPublicId,
             Url = request.Url,
-            ThumbnailUrl = request.ThumbnailUrl,
+            ThumbnailUrl = isEncryptedMedia ? null : request.ThumbnailUrl,
             ResourceType = resourceType,
             MimeType = normalizedMime,
             OriginalFilename = sanitizedFilename,
             SizeBytes = request.SizeBytes,
-            Width = request.Width,
-            Height = request.Height,
-            DurationSeconds = request.DurationSeconds,
-            Context = ParseContext(request.Context)
+            Width = isEncryptedMedia ? null : request.Width,
+            Height = isEncryptedMedia ? null : request.Height,
+            DurationSeconds = isEncryptedMedia ? null : request.DurationSeconds,
+            Context = ParseContext(request.Context),
+            IsEncrypted = isEncryptedMedia
         };
 
         _db.MediaAssets.Add(asset);
@@ -258,7 +298,8 @@ public class MediaService : IMediaService
                 m.Height,
                 m.DurationSeconds,
                 m.Context.ToString(),
-                m.CreatedAt))
+                m.CreatedAt,
+                m.IsEncrypted))
             .ToListAsync(cancellationToken);
 
         var hasMore = rows.Count > pageSize;
@@ -382,7 +423,8 @@ public class MediaService : IMediaService
             asset.MimeType,
             asset.OriginalFilename,
             asset.SizeBytes,
-            asset.DurationSeconds);
+            asset.DurationSeconds,
+            asset.IsEncrypted);
 
     private static string? SanitizeFilename(string? fileName)
     {

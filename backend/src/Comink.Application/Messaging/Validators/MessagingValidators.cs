@@ -90,8 +90,8 @@ public class SendMessageRequestValidator : AbstractValidator<SendMessageRequest>
             .WithMessage("ClientMessageId là bắt buộc (dùng để chống gửi trùng).");
 
         RuleFor(x => x.Content)
-            .MaximumLength(MessageRules.MaxContentLength)
-            .WithMessage($"Nội dung tối đa {MessageRules.MaxContentLength} ký tự.");
+            .Must((req, content) => MessageRules.IsContentLengthValid(content, req.IsEncrypted))
+            .WithMessage($"Nội dung vượt quá giới hạn cho phép ({MessageRules.MaxContentLength} ký tự thường hoặc {MessageRules.MaxEncryptedContentLength} ký tự E2EE).");
 
         RuleFor(x => x.MediaIds)
             .Must(ids => ids is null || ids.Count <= MessageRules.MaxAttachments)
@@ -115,8 +115,8 @@ public class EditMessageRequestValidator : AbstractValidator<EditMessageRequest>
     {
         // Cho phép rỗng khi tin chỉ có tệp: service kiểm tra "phải còn nội dung hoặc tệp".
         RuleFor(x => x.Content)
-            .MaximumLength(MessageRules.MaxContentLength)
-            .WithMessage($"Nội dung tối đa {MessageRules.MaxContentLength} ký tự.");
+            .Must((req, content) => MessageRules.IsContentLengthValid(content, req.IsEncrypted))
+            .WithMessage($"Nội dung vượt quá giới hạn cho phép ({MessageRules.MaxContentLength} ký tự thường hoặc {MessageRules.MaxEncryptedContentLength} ký tự E2EE).");
     }
 }
 

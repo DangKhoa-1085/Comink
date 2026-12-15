@@ -20,8 +20,11 @@ public class Message
 
     public MessageType Type { get; set; } = MessageType.Text;
 
-    /// <summary>Nội dung; rỗng khi tin chỉ có ảnh (tối đa 4000 ký tự). Bị xoá khi thu hồi.</summary>
+    /// <summary>Nội dung; rỗng khi tin chỉ có ảnh (tối đa 4000 ký tự thường hoặc 24000 khi E2EE). Bị xoá khi thu hồi.</summary>
     public string? Content { get; set; }
+
+    /// <summary><c>true</c> khi nội dung tin nhắn và metadata tệp đã được mã hóa đầu cuối tại client.</summary>
+    public bool IsEncrypted { get; set; }
 
     /// <summary>Khoá chống trùng do client sinh.</summary>
     public Guid ClientMessageId { get; set; }

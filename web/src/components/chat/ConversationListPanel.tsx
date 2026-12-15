@@ -45,6 +45,7 @@ import { Alert, Skeleton } from '../ui/Feedback'
 import { useInfiniteScroll } from '../../hooks/useInfiniteScroll'
 import { formatCallMessage } from '../../lib/callFormat'
 import { timeAgo } from '../../lib/format'
+import { useDecryptedMessage } from '../../hooks/useE2eeDecryption'
 import { ApiError } from '../../lib/http'
 import { translateErrorCode } from '../../lib/errorMessages'
 import { cn } from '../../lib/utils'
@@ -500,22 +501,6 @@ export function ConversationListPanel({
                 ? conversation.title || t('chat.group')
                 : conversation.peer?.displayName || conversation.peer?.userName || t('chat.title')
 
-              const preview =
-                conversation.lastMessage === null
-                  ? t('chat.no_message_yet')
-                  : conversation.lastMessage.isDeleted
-                    ? t('chat.recalled')
-                    : conversation.lastMessage.type === 'Call'
-                      ? formatCallMessage(conversation.lastMessage.preview, t)
-                      : conversation.lastMessage.preview ||
-                        (conversation.lastMessage.type === 'Image'
-                          ? t('chat.image_preview')
-                          : conversation.lastMessage.type === 'Video'
-                            ? t('chat.video_preview')
-                            : conversation.lastMessage.type === 'File'
-                              ? t('chat.file_preview')
-                              : '')
-
               const menuOpenHere = openMenu?.conversation.id === conversation.id
 
               return (
@@ -599,18 +584,10 @@ export function ConversationListPanel({
                               />
                             </span>
                           )}
-                          <p
-                            className={cn(
-                              'truncate text-xs',
-                              isUnread
-                                ? 'font-semibold text-slate-800 dark:text-slate-200'
-                                : 'text-slate-500 dark:text-slate-400',
-                            )}
-                          >
-                            {isGroup && !conversation.lastMessage
-                              ? t('chat.member_count', { count: conversation.memberCount })
-                              : preview}
-                          </p>
+                          <ConversationLastMessagePreview
+                            conversation={conversation}
+                            isUnread={isUnread}
+                          />
                         </div>
 
                         {conversation.unreadCount > 0 ? (
@@ -989,5 +966,65 @@ export function ConversationListPanel({
         />
       )}
     </section>
+  )
+}
+
+function ConversationLastMessagePreview({
+  conversation,
+  isUnread,
+}: {
+  conversation: ConversationSummary
+  isUnread: boolean
+}) {
+  const { t } = useTranslation()
+  const last = conversation.lastMessage
+  const isGroup = conversation.type === 'Group'
+  const decrypted = useDecryptedMessage(
+    conversation.id,
+    last?.preview,
+    Boolean(last?.isEncrypted),
+  )
+
+  let previewText: string
+  if (!last) {
+    previewText = isGroup
+      ? t('chat.member_count', { count: conversation.memberCount })
+      : t('chat.no_message_yet')
+  } else if (last.isDeleted) {
+    previewText = t('chat.recalled')
+  } else if (last.type === 'Call') {
+    previewText = formatCallMessage(last.preview, t)
+  } else {
+    const attachmentFallback =
+      last.type === 'Video'
+        ? t('chat.video_preview')
+        : last.type === 'File'
+          ? t('chat.file_preview')
+          : last.type === 'Image'
+            ? t('chat.image_preview')
+            : ''
+
+    if (decrypted.encrypted) {
+      if (decrypted.decrypting || decrypted.failed) {
+        previewText = t('e2ee.encrypted_preview')
+      } else {
+        previewText = decrypted.text || attachmentFallback || t('e2ee.encrypted_preview')
+      }
+    } else {
+      previewText = last.preview || attachmentFallback
+    }
+  }
+
+  return (
+    <p
+      className={cn(
+        'truncate text-xs',
+        isUnread
+          ? 'font-semibold text-slate-800 dark:text-slate-200'
+          : 'text-slate-500 dark:text-slate-400',
+      )}
+    >
+      {previewText}
+    </p>
   )
 }

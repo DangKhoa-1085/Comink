@@ -151,4 +151,34 @@ public class SignalRChatNotifier : IChatNotifier
                 ChatEvents.PresenceChanged, presence.UserId);
         }
     }
+
+    /// <inheritdoc />
+    public async Task ConversationKeyUpdatedAsync(
+        Guid conversationId,
+        IReadOnlyList<Guid> memberUserIds,
+        ConversationKeyUpdatedDto payload,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var groups = memberUserIds
+                .Distinct()
+                .Select(ChatEvents.UserGroup)
+                .ToList();
+
+            if (groups.Count == 0)
+            {
+                return;
+            }
+
+            await _hub.Clients
+                .Groups(groups)
+                .SendAsync(ChatEvents.ConversationKeyUpdated, payload, cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError(exception, "Không phát được sự kiện {Event} cho hội thoại {ConversationId}",
+                ChatEvents.ConversationKeyUpdated, conversationId);
+        }
+    }
 }

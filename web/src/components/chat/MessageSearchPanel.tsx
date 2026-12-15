@@ -1,11 +1,27 @@
-import { useState } from 'react'
-import { useInfiniteQuery } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { type InfiniteData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Loader2, Search, X } from 'lucide-react'
-import { conversationsApi, type MessageSearchResult } from '../../api/conversations'
+import {
+  conversationsApi,
+  type ChatMessage,
+  type Conversation,
+  type MessageSearchResult,
+} from '../../api/conversations'
+import type { PagedResult } from '../../api/types'
 import { useInfiniteScroll } from '../../hooks/useInfiniteScroll'
+import { e2eeManager } from '../../lib/e2eeManager'
 import { timeAgo } from '../../lib/format'
 import { Spinner } from '../ui/Feedback'
+
+function normalizeSearchText(input: string): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+}
 
 interface MessageSearchPanelProps {
   /** null = tìm trong mọi hội thoại tôi là thành viên. */
@@ -21,8 +37,13 @@ interface MessageSearchPanelProps {
  */
 export function MessageSearchPanel({ conversationId, onClose, onPick }: MessageSearchPanelProps) {
   const { t, i18n } = useTranslation()
+  const queryClient = useQueryClient()
   const [keyword, setKeyword] = useState('')
   const [submitted, setSubmitted] = useState('')
+  const [localState, setLocalState] = useState<{
+    key: string
+    items: MessageSearchResult[]
+  } | null>(null)
 
   const searchQuery = useInfiniteQuery({
     queryKey: ['message-search', conversationId ?? 'all', submitted],
@@ -31,6 +52,62 @@ export function MessageSearchPanel({ conversationId, onClose, onPick }: MessageS
     getNextPageParam: (last) => (last.hasMore && last.nextCursor ? last.nextCursor : undefined),
     enabled: submitted.length >= 2,
   })
+
+  const localKey = conversationId ? `${conversationId}|${submitted}` : ''
+
+  // Giải mã & tìm kiếm cục bộ trong các tin nhắn E2EE đã tải của hội thoại hiện tại (không gọi setState đồng bộ trong effect).
+  useEffect(() => {
+    if (!conversationId || submitted.length < 2) {
+      return
+    }
+
+    let cancelled = false
+    const needle = normalizeSearchText(submitted)
+    const msgCache = queryClient.getQueryData<InfiniteData<PagedResult<ChatMessage>>>([
+      'messages',
+      conversationId,
+    ])
+    const conv = queryClient.getQueryData<Conversation>(['conversation', conversationId])
+    const allMsgs = msgCache?.pages.flatMap((page) => page.items) ?? []
+
+    const run = async () => {
+      const matched: MessageSearchResult[] = []
+      const seenIds = new Set<string>()
+      for (const msg of allMsgs) {
+        if (msg.deletedAt !== null || !msg.isEncrypted || seenIds.has(msg.id)) {
+          continue
+        }
+        seenIds.add(msg.id)
+        const dec = await e2eeManager.decryptMessage(conversationId, msg.content, true)
+        if (dec.failed || !dec.text) {
+          continue
+        }
+        if (normalizeSearchText(dec.text).includes(needle)) {
+          const sender = conv?.members.find((m) => m.userId === msg.senderId)
+          matched.push({
+            messageId: msg.id,
+            conversationId,
+            conversationTitle: conv?.title ?? null,
+            conversationType: conv?.type ?? 'Direct',
+            peerDisplayName: sender?.displayName ?? sender?.userName ?? null,
+            senderId: msg.senderId,
+            senderDisplayName: sender?.displayName ?? sender?.userName ?? '',
+            contentPreview: dec.text.slice(0, 120),
+            createdAt: msg.createdAt,
+          })
+        }
+      }
+      matched.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+      if (!cancelled) {
+        setLocalState({ key: localKey, items: matched })
+      }
+    }
+
+    void run()
+    return () => {
+      cancelled = true
+    }
+  }, [conversationId, localKey, queryClient, submitted])
 
   const sentinelRef = useInfiniteScroll(
     () => {
@@ -41,7 +118,17 @@ export function MessageSearchPanel({ conversationId, onClose, onPick }: MessageS
     Boolean(searchQuery.hasNextPage),
   )
 
-  const results = searchQuery.data?.pages.flatMap((page) => page.items) ?? []
+  const serverResults = searchQuery.data?.pages.flatMap((page) => page.items) ?? []
+  const localResults = localState?.key === localKey ? localState.items : []
+  const mergedMap = new Map<string, MessageSearchResult>()
+  for (const item of [...localResults, ...serverResults]) {
+    if (!mergedMap.has(item.messageId)) {
+      mergedMap.set(item.messageId, item)
+    }
+  }
+  const results = Array.from(mergedMap.values()).sort(
+    (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+  )
 
   const submit = () => {
     const value = keyword.trim()

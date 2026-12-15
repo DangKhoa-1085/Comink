@@ -389,7 +389,7 @@ public class ConversationService : IConversationService
         var lastMessages = await _db.Messages
             .AsNoTracking()
             .Where(m => lastMessageIds.Contains(m.Id))
-            .Select(m => new { m.Id, m.SenderId, m.Content, m.Type, m.CreatedAt, m.DeletedAt })
+            .Select(m => new { m.Id, m.SenderId, m.Content, m.Type, m.CreatedAt, m.DeletedAt, m.IsEncrypted })
             .ToListAsync(cancellationToken);
 
         // Trạng thái online của "người còn lại" trong chat 1–1 (một lượt hỏi Redis).
@@ -457,10 +457,11 @@ public class ConversationService : IConversationService
                     : new ConversationLastMessageDto(
                         last.Id,
                         last.SenderId,
-                        MessagingMapping.Preview(last.Content),
+                        MessagingMapping.Preview(last.Content, isEncrypted: last.IsEncrypted),
                         last.Type.ToString(),
                         last.CreatedAt,
-                        last.DeletedAt is not null),
+                        last.DeletedAt is not null,
+                        last.IsEncrypted),
                 unreadByConversation.GetValueOrDefault(row.Id),
                 memberCount,
                 MuteRules.IsMuted(row.MutedUntil, now),
@@ -788,6 +789,7 @@ public class ConversationService : IConversationService
         }
 
         await _db.SaveChangesAsync(cancellationToken);
+        await NotifyGroupKeySyncAsync(conversationId, conversation.Members.Where(m => m.LeftAt is null).Select(m => m.UserId).ToList(), needsRotation: false, cancellationToken);
         return await GetByIdAsync(currentUserId, conversationId, cancellationToken);
     }
 
@@ -875,6 +877,7 @@ public class ConversationService : IConversationService
         }
 
         await _db.SaveChangesAsync(cancellationToken);
+        await NotifyGroupKeySyncAsync(conversationId, conversation.Members.Where(m => m.LeftAt is null).Select(m => m.UserId).ToList(), needsRotation: false, cancellationToken);
         return await GetByIdAsync(currentUserId, conversationId, cancellationToken);
     }
 
@@ -920,6 +923,7 @@ public class ConversationService : IConversationService
         target.LeftAt = DateTimeOffset.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
 
+        await NotifyGroupKeySyncAsync(conversationId, conversation.Members.Where(m => m.LeftAt is null).Select(m => m.UserId).ToList(), needsRotation: true, cancellationToken);
         return await GetByIdAsync(currentUserId, conversationId, cancellationToken);
     }
 
@@ -962,7 +966,35 @@ public class ConversationService : IConversationService
         }
 
         await _db.SaveChangesAsync(cancellationToken);
+        await NotifyGroupKeySyncAsync(conversationId, conversation.Members.Where(m => m.LeftAt is null).Select(m => m.UserId).ToList(), needsRotation: true, cancellationToken);
         return OperationResult<bool>.Success(true);
+    }
+
+    private async Task NotifyGroupKeySyncAsync(
+        Guid conversationId,
+        IReadOnlyList<Guid> activeMemberIds,
+        bool needsRotation,
+        CancellationToken cancellationToken)
+    {
+        if (activeMemberIds.Count == 0)
+        {
+            return;
+        }
+
+        var currentKeyVersion = await _db.ConversationE2eeKeys
+            .AsNoTracking()
+            .Where(k => k.ConversationId == conversationId)
+            .Select(k => (int?)k.KeyVersion)
+            .MaxAsync(cancellationToken) ?? 0;
+
+        if (currentKeyVersion > 0)
+        {
+            await _notifier.ConversationKeyUpdatedAsync(
+                conversationId,
+                activeMemberIds,
+                new ConversationKeyUpdatedDto(conversationId, currentKeyVersion, needsRotation),
+                cancellationToken);
+        }
     }
 
     /// <inheritdoc />

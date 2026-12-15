@@ -19,6 +19,7 @@ import {
   Reply,
   Search,
   Send,
+  ShieldCheck,
   Sparkles,
   Users,
   Video,
@@ -43,6 +44,7 @@ import { BlockUserConfirmModal } from '../components/social/BlockUserConfirmModa
 import { AiMarkdownContent } from '../components/ai/AiMarkdownContent'
 import { ConversationListPanel } from '../components/chat/ConversationListPanel'
 import { ConversationMediaPanel } from '../components/chat/ConversationMediaPanel'
+import { E2eePinModal, E2eeSafetyModal } from '../components/chat/E2eeModals'
 import { ForwardDialog } from '../components/chat/ForwardDialog'
 import { GroupInfoModal } from '../components/chat/GroupInfoModal'
 import { MessageBubble } from '../components/chat/MessageBubble'
@@ -60,15 +62,26 @@ import {
   ACCEPT_FILE,
   ACCEPT_IMAGE,
   ACCEPT_VIDEO,
+  detectMediaKind,
   formatFileSize,
   getFileBadge,
+  resolveFileMimeType,
   validateMediaFile,
 } from '../lib/mediaValidation'
+import {
+  encryptFileToCenc,
+  type EncryptedAttachmentMeta,
+} from '../lib/e2eeCrypto'
+import { e2eeManager } from '../lib/e2eeManager'
+import { useDecryptedMessage } from '../hooks/useE2eeDecryption'
 import { appendMessageToCache, removeOptimisticMessageFromCache, replaceMessageInCache } from '../lib/messageCache'
 import { sendTyping } from '../lib/chatConnection'
 import { generateUuid } from '../lib/uuid'
 import { useAuthStore } from '../stores/authStore'
+import { useE2eeStore } from '../stores/e2eeStore'
 import { EMPTY_TYPING_IDS, useTypingStore } from '../stores/typingStore'
+
+const E2EE_MAX_MEDIA_BYTES = 50 * 1024 * 1024 // 50 MB (khớp E2eeRules.MaxEncryptedMediaBytes)
 
 interface PendingAttachment {
   id: string
@@ -79,6 +92,7 @@ interface PendingAttachment {
   originalFilename: string | null
   sizeBytes: number
   durationSeconds: number | null
+  e2eeMeta?: EncryptedAttachmentMeta
 }
 
 /** Các lựa chọn tắt thông báo — khoá phải khớp `MuteRules` ở backend. */
@@ -118,6 +132,7 @@ function ChatPageView() {
   const { conversationId } = useParams<{ conversationId: string }>()
   const navigate = useNavigate()
   const me = useAuthStore((state) => state.user)
+  const e2eeStatus = useE2eeStore((state) => state.status)
   const queryClient = useQueryClient()
   const [searchParams] = useSearchParams()
   const loadedFocusRef = useRef<string | null>(null)
@@ -144,6 +159,8 @@ function ChatPageView() {
   // NC Ưu tiên 2: đang trả lời tin nào / đang sửa tin nào / tin đang được làm nổi bật khi nhảy tới.
   const [replyTo, setReplyTo] = useState<ChatMessage | null>(null)
   const [editing, setEditing] = useState<ChatMessage | null>(null)
+  const [editingAttachments, setEditingAttachments] = useState<EncryptedAttachmentMeta[]>([])
+  const [safetyModalOpen, setSafetyModalOpen] = useState(false)
   const [highlightedId, setHighlightedId] = useState<string | null>(null)
   // NC Ưu tiên 2 — Đợt B: panel ghim, tìm kiếm, chuyển tiếp, tắt thông báo, chế độ ngữ cảnh.
   const [pinnedOpen, setPinnedOpen] = useState(false)
@@ -178,6 +195,13 @@ function ChatPageView() {
     queryFn: () => conversationsApi.get(conversationId!),
     enabled: Boolean(conversationId),
   })
+
+  // Đồng bộ khóa E2EE của hội thoại ngay khi mở khung chat (trao phong bì thành viên mới / xoay khóa nếu có người rời).
+  useEffect(() => {
+    if (conversationId && e2eeStatus === 'ready' && conversationQuery.data) {
+      void e2eeManager.syncConversationKeys(conversationId)
+    }
+  }, [conversationId, conversationQuery.data, e2eeStatus])
 
   const messagesQuery = useInfiniteQuery({
     queryKey: ['messages', conversationId],
@@ -454,20 +478,30 @@ function ChatPageView() {
     : null
 
   const sendMutation = useMutation({
-    mutationFn: (payload: {
+    mutationFn: async (payload: {
       clientMessageId: string
       content: string
       mediaIds: string[]
       attachment?: PendingAttachment | null
       replySnapshot?: ChatMessage | null
-    }) =>
-      conversationsApi.send(conversationId!, {
+    }) => {
+      const attachments: EncryptedAttachmentMeta[] = payload.attachment?.e2eeMeta
+        ? [payload.attachment.e2eeMeta]
+        : []
+      const encryptedContent = await e2eeManager.encryptMessage(conversationId!, {
+        text: payload.content,
+        attachments,
+      })
+
+      return conversationsApi.send(conversationId!, {
         // clientMessageId sinh ở client để chống trùng khi mất mạng (idempotent phía server).
         clientMessageId: payload.clientMessageId,
-        content: payload.content.length > 0 ? payload.content : null,
+        content: encryptedContent,
         mediaIds: payload.mediaIds,
         replyToMessageId: payload.replySnapshot?.id ?? null,
-      }),
+        isEncrypted: true,
+      })
+    },
     onMutate: (variables) => {
       const prevDraft = draft
       const prevAttachment = pendingAttachment
@@ -490,6 +524,7 @@ function ChatPageView() {
           ? variables.attachment.resourceType
           : 'Text',
         content: variables.content.length > 0 ? variables.content : null,
+        isEncrypted: false,
         attachments: variables.attachment
           ? [
               {
@@ -503,6 +538,7 @@ function ChatPageView() {
                 originalFilename: variables.attachment.originalFilename,
                 sizeBytes: variables.attachment.sizeBytes,
                 durationSeconds: variables.attachment.durationSeconds,
+                isEncrypted: false,
               },
             ]
           : [],
@@ -513,10 +549,12 @@ function ChatPageView() {
               messageId: variables.replySnapshot.id,
               senderId: variables.replySnapshot.senderId,
               senderDisplayName: replyMember?.displayName || replyMember?.userName || '',
-              contentPreview:
-                variables.replySnapshot.content?.trim().replace(/\r?\n/g, ' ').slice(0, 120) ?? null,
+              contentPreview: variables.replySnapshot.isEncrypted
+                ? variables.replySnapshot.content ?? null
+                : (variables.replySnapshot.content?.trim().replace(/\r?\n/g, ' ').slice(0, 120) ?? null),
               type: variables.replySnapshot.type,
               isDeleted: variables.replySnapshot.deletedAt !== null,
+              isEncrypted: Boolean(variables.replySnapshot.isEncrypted),
             }
           : null,
         forwardedFrom: null,
@@ -552,14 +590,24 @@ function ChatPageView() {
 
   // --- NC Ưu tiên 2: sửa / thu hồi / cảm xúc ---
   const editMutation = useMutation({
-    mutationFn: (payload: { message: ChatMessage; content: string }) =>
-      conversationsApi.edit(conversationId!, payload.message.id, payload.content),
+    mutationFn: async (payload: {
+      message: ChatMessage
+      content: string
+      attachments: EncryptedAttachmentMeta[]
+    }) => {
+      const encryptedContent = await e2eeManager.encryptMessage(conversationId!, {
+        text: payload.content,
+        attachments: payload.attachments,
+      })
+      return conversationsApi.edit(conversationId!, payload.message.id, encryptedContent, true)
+    },
     onSuccess: (updated) => {
       replaceMessageInCache(queryClient, updated)
       queryClient.invalidateQueries({ queryKey: ['conversations'] })
       queryClient.invalidateQueries({ queryKey: ['conversation-media', conversationId] })
       setDraft('')
       setEditing(null)
+      setEditingAttachments([])
     },
     onError: showError,
   })
@@ -603,37 +651,68 @@ function ChatPageView() {
       return
     }
 
-    const validation = validateMediaFile(file, [kind])
-    if (!validation.ok) {
-      toast.error(t(validation.errorKey))
+    const resolvedMime = resolveFileMimeType(file)
+    const detectedKind = detectMediaKind(resolvedMime)
+    if (!detectedKind || detectedKind !== kind) {
+      const validation = validateMediaFile(file, [kind])
+      toast.error(t(!validation.ok ? validation.errorKey : 'errors.VALIDATION_FAILED'))
+      return
+    }
+    if (file.size <= 0) {
+      toast.error(t('errors.VALIDATION_FAILED'))
+      return
+    }
+    if (file.size > E2EE_MAX_MEDIA_BYTES) {
+      toast.error(t('e2ee.media_too_large'))
       return
     }
 
     setUploading(true)
     try {
-      const signature = await mediaApi.getSignature('Message', kind)
-      const uploaded = await mediaApi.upload(signature, file)
+      const { encryptedFile, keyBase64, ivBase64 } = await encryptFileToCenc(file)
+      // Xin chữ ký resourceType 'File' để Cloudinary cho phép tải tệp nhị phân .cenc (raw)
+      const signature = await mediaApi.getSignature('Message', 'File')
+      const uploaded = await mediaApi.upload(signature, encryptedFile, {
+        isEncrypted: true,
+        resourceType: kind,
+      })
       const asset = await mediaApi.register({
         providerPublicId: uploaded.providerPublicId,
         url: uploaded.url,
-        thumbnailUrl: uploaded.thumbnailUrl ?? (kind === 'Image' ? uploaded.url : null),
-        mimeType: uploaded.mimeType,
+        thumbnailUrl: null,
+        mimeType: 'application/octet-stream',
         sizeBytes: uploaded.sizeBytes,
-        width: uploaded.width ?? null,
-        height: uploaded.height ?? null,
+        width: null,
+        height: null,
         context: 'Message',
-        originalFilename: uploaded.originalFilename ?? file.name,
-        durationSeconds: uploaded.durationSeconds ?? null,
+        resourceType: kind,
+        originalFilename: 'encrypted.cenc',
+        durationSeconds: null,
+        isEncrypted: true,
       })
+
+      const localPreviewUrl = URL.createObjectURL(file)
+      const e2eeMeta: EncryptedAttachmentMeta = {
+        mediaId: asset.id,
+        key: keyBase64,
+        iv: ivBase64,
+        mimeType: resolvedMime,
+        name: file.name,
+        size: file.size,
+        resourceType: kind,
+      }
+      e2eeManager.seedLocalDecryptedPreview(asset.id, localPreviewUrl, e2eeMeta)
+
       setPendingAttachment({
         id: asset.id,
-        url: asset.url,
-        thumbnailUrl: asset.thumbnailUrl,
+        url: localPreviewUrl,
+        thumbnailUrl: kind === 'Image' ? localPreviewUrl : null,
         resourceType: kind,
-        mimeType: uploaded.mimeType,
-        originalFilename: asset.originalFilename ?? file.name,
-        sizeBytes: asset.sizeBytes ?? uploaded.sizeBytes,
-        durationSeconds: asset.durationSeconds ?? uploaded.durationSeconds ?? null,
+        mimeType: resolvedMime,
+        originalFilename: file.name,
+        sizeBytes: file.size,
+        durationSeconds: null,
+        e2eeMeta,
       })
     } catch (error) {
       const code = error instanceof ApiError ? error.code : 'INTERNAL_ERROR'
@@ -655,6 +734,7 @@ function ChatPageView() {
   /** Bắt đầu phản hồi / sửa; huỷ trạng thái soạn thảo. */
   const startReply = (message: ChatMessage) => {
     setEditing(null)
+    setEditingAttachments([])
     setReplyTo(message)
     draftInputRef.current?.focus()
   }
@@ -662,14 +742,26 @@ function ChatPageView() {
   const startEdit = (message: ChatMessage) => {
     setReplyTo(null)
     setEditing(message)
-    setDraft(message.content ?? '')
-    draftInputRef.current?.focus()
+    if (message.isEncrypted) {
+      setDraft('')
+      setEditingAttachments([])
+      void e2eeManager.decryptMessage(conversationId!, message.content, true).then((dec) => {
+        setDraft(dec.text)
+        setEditingAttachments(dec.attachments)
+        draftInputRef.current?.focus()
+      })
+    } else {
+      setEditingAttachments([])
+      setDraft(message.content ?? '')
+      draftInputRef.current?.focus()
+    }
   }
 
   const cancelComposerAction = () => {
     setReplyTo(null)
     if (editing) {
       setEditing(null)
+      setEditingAttachments([])
       setDraft('')
     }
   }
@@ -735,12 +827,17 @@ function ChatPageView() {
       return
     }
 
+    if (e2eeStatus !== 'ready') {
+      toast.error(t('e2ee.unlock_required_to_send'))
+      return
+    }
+
     // Gửi xong thì không còn "đang nhập" nữa.
     stopTyping()
 
     // Đang sửa: chỉ đổi nội dung, không tạo tin mới (NC Ưu tiên 2).
     if (activeEditing) {
-      editMutation.mutate({ message: activeEditing, content })
+      editMutation.mutate({ message: activeEditing, content, attachments: editingAttachments })
       return
     }
 
@@ -793,7 +890,11 @@ function ChatPageView() {
       })
       setSummaryData(res)
     } catch (error) {
-      setSummaryErrorCode(error instanceof ApiError ? error.code : 'INTERNAL_ERROR')
+      const code = error instanceof ApiError ? error.code : 'INTERNAL_ERROR'
+      const hasEncrypted = visibleMessages.some((m) => m.isEncrypted)
+      setSummaryErrorCode(
+        code === 'AI_NO_MESSAGES_TO_SUMMARIZE' && hasEncrypted ? 'E2EE_SUMMARY_DISABLED' : code,
+      )
     } finally {
       setSummarizing(false)
     }
@@ -905,38 +1006,78 @@ function ChatPageView() {
       ? `${t('chat.seen_by')} ${groupSeenNames.join(', ')}`
       : undefined
 
-  const visibleImageItems: (ViewerImageItem & { mediaId: string })[] = visibleMessages
-    .filter((message) => message.deletedAt === null && message.attachments.length > 0)
-    .flatMap((message) => {
+  const openChatImage = async (
+    mediaId: string,
+    fallbackUrl: string,
+    fallbackMessage: ChatMessage,
+  ) => {
+    const imageMessages = visibleMessages.filter(
+      (message) => message.deletedAt === null && message.attachments.length > 0,
+    )
+    const resolvedItems: (ViewerImageItem & { mediaId: string })[] = []
+
+    for (const message of imageMessages) {
+      const imgAtts = message.attachments.filter(
+        (attachment) => attachment.resourceType !== 'Video' && attachment.resourceType !== 'File',
+      )
+      if (imgAtts.length === 0) continue
+
       const sender = conversation.members.find((member) => member.userId === message.senderId)
       const name = sender?.displayName || sender?.userName || ''
-      return message.attachments
-        .filter((attachment) => attachment.resourceType !== 'Video' && attachment.resourceType !== 'File')
-        .map((attachment) => ({
+      const dec = message.isEncrypted
+        ? await e2eeManager.decryptMessage(conversation.id, message.content, true)
+        : null
+      const caption = dec ? (dec.failed ? null : dec.text || null) : message.content
+
+      for (const attachment of imgAtts) {
+        let finalUrl = attachment.url
+        if (attachment.isEncrypted) {
+          if (attachment.mediaId === mediaId && fallbackMessage.id === message.id) {
+            finalUrl = fallbackUrl
+          } else {
+            const meta =
+              dec?.attachments.find((a) => a.mediaId === attachment.mediaId) ??
+              e2eeManager.getCachedAttachmentMeta(attachment.mediaId)
+            if (!meta) continue
+            try {
+              finalUrl = await e2eeManager.resolveEncryptedMediaUrl(
+                attachment.mediaId,
+                attachment.url,
+                meta,
+              )
+            } catch {
+              continue
+            }
+          }
+        }
+        resolvedItems.push({
           mediaId: attachment.mediaId,
-          url: attachment.url,
-          caption: message.content,
+          url: finalUrl,
+          caption,
           senderName: name,
           createdAt: message.createdAt,
           messageId: message.id,
-        }))
-    })
+        })
+      }
+    }
 
-  const openChatImage = (mediaId: string, fallbackUrl: string, fallbackMessage: ChatMessage) => {
-    const startIndex = visibleImageItems.findIndex(
+    const startIndex = resolvedItems.findIndex(
       (item) => item.mediaId === mediaId && item.messageId === fallbackMessage.id,
     )
     if (startIndex >= 0) {
-      imageViewer.openGallery(visibleImageItems, startIndex, (targetId) => {
+      imageViewer.openGallery(resolvedItems, startIndex, (targetId) => {
         void jumpToMessage(targetId)
       })
       return
     }
     const sender = conversation.members.find((member) => member.userId === fallbackMessage.senderId)
+    const fallbackDec = fallbackMessage.isEncrypted
+      ? await e2eeManager.decryptMessage(conversation.id, fallbackMessage.content, true)
+      : null
     imageViewer.openImage(
       {
         url: fallbackUrl,
-        caption: fallbackMessage.content,
+        caption: fallbackDec ? (fallbackDec.failed ? null : fallbackDec.text || null) : fallbackMessage.content,
         senderName: sender?.displayName || sender?.userName || '',
         createdAt: fallbackMessage.createdAt,
         messageId: fallbackMessage.id,
@@ -1033,7 +1174,17 @@ function ChatPageView() {
             <Video className="h-4 w-4" />
           </Button>
 
-          {/* NC Ưu tiên 2: ghim, ảnh đã gửi, tìm kiếm trong hội thoại, tắt thông báo. */}
+          {/* NC Ưu tiên 2: ghim, ảnh đã gửi, tìm kiếm trong hội thoại, bảo mật E2EE, tắt thông báo. */}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setSafetyModalOpen(true)}
+            title={t('e2ee.safety_title')}
+            aria-label={t('e2ee.safety_title')}
+            className="text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
+          >
+            <ShieldCheck className="h-4 w-4" />
+          </Button>
           <Button
             variant="ghost"
             size="sm"
@@ -1258,7 +1409,7 @@ function ChatPageView() {
                     onPin={(target) => pinMutation.mutate({ messageId: target.id, pinned: false })}
                     onUnpin={(target) => pinMutation.mutate({ messageId: target.id, pinned: true })}
                     onForward={setForwarding}
-                    onOpenImage={(mediaId, url) => openChatImage(mediaId, url, message)}
+                    onOpenImage={(mediaId, url) => void openChatImage(mediaId, url, message)}
                   />
                 )
               })}
@@ -1304,12 +1455,7 @@ function ChatPageView() {
                     }`}
               </p>
               <p className="line-clamp-1 text-xs text-slate-500 dark:text-slate-400">
-                {(activeEditing ?? replyTo)?.content ||
-                  ((activeEditing ?? replyTo)?.type === 'Video'
-                    ? t('chat.video_preview')
-                    : (activeEditing ?? replyTo)?.type === 'File'
-                      ? t('chat.file_preview')
-                      : t('chat.image_preview'))}
+                <ComposerPreviewText target={(activeEditing ?? replyTo)!} />
               </p>
             </div>
             <button
@@ -1564,6 +1710,8 @@ function ChatPageView() {
               <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-500">
                 <Spinner /> {t('ai.summarize_loading')}
               </div>
+            ) : summaryErrorCode === 'E2EE_SUMMARY_DISABLED' ? (
+              <Alert variant="error">{t('e2ee.ai_summarize_disabled')}</Alert>
             ) : summaryErrorCode ? (
               <Alert variant="error">{translateErrorCode(t, summaryErrorCode)}</Alert>
             ) : summaryData?.summary ? (
@@ -1582,6 +1730,45 @@ function ChatPageView() {
           </div>
         </div>
       )}
+
+      {safetyModalOpen && conversationId && (
+        <E2eeSafetyModal
+          conversationId={conversationId}
+          onClose={() => setSafetyModalOpen(false)}
+        />
+      )}
+
+      {me && (e2eeStatus === 'needs_setup' || e2eeStatus === 'needs_unlock') && (
+        <E2eePinModal
+          userId={me.id}
+          mode={e2eeStatus === 'needs_setup' ? 'setup' : 'unlock'}
+        />
+      )}
     </div>
   )
+}
+
+function ComposerPreviewText({ target }: { target: ChatMessage }) {
+  const { t } = useTranslation()
+  const decrypted = useDecryptedMessage(
+    target.conversationId,
+    target.content,
+    Boolean(target.isEncrypted),
+  )
+
+  const attachmentFallback =
+    target.type === 'Video'
+      ? t('chat.video_preview')
+      : target.type === 'File'
+        ? t('chat.file_preview')
+        : t('chat.image_preview')
+
+  if (decrypted.encrypted) {
+    if (decrypted.decrypting || decrypted.failed) {
+      return <>{t('e2ee.encrypted_preview')}</>
+    }
+    return <>{decrypted.text || attachmentFallback}</>
+  }
+
+  return <>{target.content || attachmentFallback}</>
 }

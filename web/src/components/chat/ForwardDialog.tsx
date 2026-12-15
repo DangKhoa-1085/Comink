@@ -3,6 +3,14 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Loader2, Send, Users, X } from 'lucide-react'
 import { conversationsApi, type ChatMessage } from '../../api/conversations'
+import { mediaApi } from '../../api/media'
+import { useDecryptedMessage } from '../../hooks/useE2eeDecryption'
+import {
+  decryptCencToBlob,
+  encryptFileToCenc,
+  type EncryptedAttachmentMeta,
+} from '../../lib/e2eeCrypto'
+import { e2eeManager } from '../../lib/e2eeManager'
 import { ApiError } from '../../lib/http'
 import { translateErrorCode } from '../../lib/errorMessages'
 import { generateUuid } from '../../lib/uuid'
@@ -37,8 +45,90 @@ export function ForwardDialog({
   })
 
   const forwardMutation = useMutation({
-    mutationFn: (targetConversationId: string) =>
-      conversationsApi.forward(targetConversationId, message.id, generateUuid()),
+    mutationFn: async (targetConversationId: string) => {
+      if (!message.isEncrypted) {
+        return conversationsApi.forward(targetConversationId, message.id, generateUuid())
+      }
+
+      const decrypted = await e2eeManager.decryptMessage(
+        sourceConversationId,
+        message.content,
+        true,
+      )
+      if (decrypted.failed) {
+        throw new Error('E2EE_DECRYPT_FAILED')
+      }
+
+      const newMediaIds: string[] = []
+      const newMetas: EncryptedAttachmentMeta[] = []
+
+      for (const att of message.attachments) {
+        const sourceMeta =
+          decrypted.attachments.find((a) => a.mediaId === att.mediaId) ??
+          e2eeManager.getCachedAttachmentMeta(att.mediaId)
+        if (!sourceMeta) {
+          continue
+        }
+
+        const resp = await fetch(att.url)
+        if (!resp.ok) {
+          throw new Error('MEDIA_FETCH_FAILED')
+        }
+        const cipherBuf = await resp.arrayBuffer()
+        const blob = await decryptCencToBlob(
+          cipherBuf,
+          sourceMeta.key,
+          sourceMeta.iv,
+          sourceMeta.mimeType,
+        )
+        const plainFile = new File([blob], sourceMeta.name, { type: sourceMeta.mimeType })
+        const { encryptedFile, keyBase64, ivBase64 } = await encryptFileToCenc(plainFile)
+        const attKind: 'Image' | 'Video' | 'File' =
+          att.resourceType ?? sourceMeta.resourceType ?? 'File'
+        const signature = await mediaApi.getSignature('Message', 'File')
+        const uploaded = await mediaApi.upload(signature, encryptedFile, {
+          isEncrypted: true,
+          resourceType: attKind,
+        })
+        const asset = await mediaApi.register({
+          providerPublicId: uploaded.providerPublicId,
+          url: uploaded.url,
+          thumbnailUrl: null,
+          mimeType: 'application/octet-stream',
+          sizeBytes: uploaded.sizeBytes,
+          width: null,
+          height: null,
+          context: 'Message',
+          resourceType: attKind,
+          originalFilename: 'encrypted.cenc',
+          durationSeconds: null,
+          isEncrypted: true,
+        })
+
+        newMediaIds.push(asset.id)
+        newMetas.push({
+          mediaId: asset.id,
+          key: keyBase64,
+          iv: ivBase64,
+          mimeType: sourceMeta.mimeType,
+          name: sourceMeta.name,
+          size: sourceMeta.size,
+          resourceType: attKind,
+        })
+      }
+
+      const cipherPayload = await e2eeManager.encryptMessage(targetConversationId, {
+        text: decrypted.text,
+        attachments: newMetas,
+      })
+
+      return conversationsApi.send(targetConversationId, {
+        clientMessageId: generateUuid(),
+        content: cipherPayload,
+        mediaIds: newMediaIds,
+        isEncrypted: true,
+      })
+    },
     onSuccess: (forwarded) => {
       toast.success(t('chat.forwarded'))
       onForwarded(forwarded)
@@ -82,7 +172,7 @@ export function ForwardDialog({
         </div>
 
         <p className="mb-3 line-clamp-2 rounded-lg bg-slate-50 p-2 text-xs text-slate-500 dark:bg-slate-950">
-          {message.content || t('chat.image_preview')}
+          <ForwardMessagePreview sourceConversationId={sourceConversationId} message={message} />
         </p>
 
         <input
@@ -141,4 +231,35 @@ export function ForwardDialog({
       </div>
     </div>
   )
+}
+
+function ForwardMessagePreview({
+  sourceConversationId,
+  message,
+}: {
+  sourceConversationId: string
+  message: ChatMessage
+}) {
+  const { t } = useTranslation()
+  const decrypted = useDecryptedMessage(
+    sourceConversationId,
+    message.content,
+    Boolean(message.isEncrypted),
+  )
+
+  const attachmentFallback =
+    message.type === 'Video'
+      ? t('chat.video_preview')
+      : message.type === 'File'
+        ? t('chat.file_preview')
+        : t('chat.image_preview')
+
+  if (decrypted.encrypted) {
+    if (decrypted.decrypting || decrypted.failed) {
+      return <>{t('e2ee.encrypted_preview')}</>
+    }
+    return <>{decrypted.text || attachmentFallback}</>
+  }
+
+  return <>{message.content || attachmentFallback}</>
 }

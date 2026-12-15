@@ -43,6 +43,9 @@ public class MediaAsset
     /// <summary>Tệp được tải lên để dùng ở đâu.</summary>
     public MediaContext Context { get; set; } = MediaContext.Post;
 
+    /// <summary><c>true</c> khi nội dung nhị phân của tệp đã được mã hóa đầu cuối trên client trước khi lưu.</summary>
+    public bool IsEncrypted { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
 
     /// <summary>Xóa mềm; job nền xóa tệp thật trên cloud rồi mới xóa dòng.</summary>

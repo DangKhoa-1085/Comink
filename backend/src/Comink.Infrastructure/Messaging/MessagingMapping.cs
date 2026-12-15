@@ -50,7 +50,8 @@ internal static class MessagingMapping
                         a.Media.MimeType,
                         a.Media.OriginalFilename,
                         a.Media.SizeBytes,
-                        a.Media.DurationSeconds))
+                        a.Media.DurationSeconds,
+                        a.Media.IsEncrypted))
                     .ToList(),
             message.ClientMessageId,
             message.CreatedAt,
@@ -58,7 +59,8 @@ internal static class MessagingMapping
             isDeleted ? null : forwardedFrom,
             message.EditedAt,
             message.DeletedAt,
-            isDeleted ? [] : reactions);
+            isDeleted ? [] : reactions,
+            message.IsEncrypted);
     }
 
     /// <summary>Ảnh chụp trích dẫn của một tin (dùng cho reply/forward).</summary>
@@ -70,9 +72,10 @@ internal static class MessagingMapping
             message.Id,
             message.SenderId,
             DisplayName(message.Sender),
-            isDeleted ? null : QuotePreview(message.Content),
+            isDeleted ? null : QuotePreview(message.Content, message.IsEncrypted),
             message.Type.ToString(),
-            isDeleted);
+            isDeleted,
+            message.IsEncrypted);
     }
 
     /// <summary>Nguồn của tin chuyển tiếp (chỉ cần tên người gửi gốc).</summary>
@@ -95,11 +98,16 @@ internal static class MessagingMapping
     /// Xem trước nội dung tin. Tin chỉ có ảnh trả chuỗi rỗng — client tự hiển thị nhãn "[Ảnh]"
     /// theo `type` để giữ đa ngôn ngữ ở phía client.
     /// </summary>
-    public static string Preview(string? content, int maxLength = PreviewLength)
+    public static string Preview(string? content, int maxLength = PreviewLength, bool isEncrypted = false)
     {
         if (string.IsNullOrWhiteSpace(content))
         {
             return string.Empty;
+        }
+
+        if (isEncrypted)
+        {
+            return content.Trim();
         }
 
         var normalized = content.Trim().ReplaceLineEndings(" ");
@@ -107,5 +115,6 @@ internal static class MessagingMapping
     }
 
     /// <summary>Xem trước ngắn hơn dùng trong trích dẫn phản hồi.</summary>
-    public static string QuotePreview(string? content) => Preview(content, QuotePreviewLength);
+    public static string QuotePreview(string? content, bool isEncrypted = false) =>
+        Preview(content, QuotePreviewLength, isEncrypted);
 }

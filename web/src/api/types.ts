@@ -296,6 +296,7 @@ export interface MediaAsset {
   originalFilename?: string | null
   sizeBytes?: number
   durationSeconds?: number | null
+  isEncrypted?: boolean
 }
 
 export interface RegisterMediaPayload {
@@ -309,6 +310,8 @@ export interface RegisterMediaPayload {
   context: 'Post' | 'Message' | 'Avatar' | 'Cover' | 'Album' | 'Locket'
   originalFilename?: string | null
   durationSeconds?: number | null
+  isEncrypted?: boolean
+  resourceType?: MediaResourceType
 }
 
 /** Một tệp trong kho tệp đã gửi cá nhân (`GET /api/media/me`). */
@@ -325,6 +328,7 @@ export interface MyMediaItem {
   durationSeconds: number | null
   context: string
   createdAt: string
+  isEncrypted?: boolean
 }
 
 /** Thống kê dung lượng sử dụng (`GET /api/media/me/usage`). */
