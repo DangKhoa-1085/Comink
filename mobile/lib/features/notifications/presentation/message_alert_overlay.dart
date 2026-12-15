@@ -14,6 +14,8 @@ import '../../../router/app_router.dart';
 import '../../auth/data/session_controller.dart';
 import '../../chats/data/chat_providers.dart';
 import '../../chats/data/chat_realtime.dart';
+import '../../chats/data/e2ee_crypto.dart';
+import '../../chats/data/e2ee_manager.dart';
 import '../../chats/domain/chat_models.dart';
 
 /// Dữ liệu hiển thị trên thẻ thông báo tin nhắn nổi ở đầu màn hình.
@@ -182,7 +184,11 @@ class _MessageAlertOverlayState extends ConsumerState<MessageAlertOverlay> {
         (isGroup && rawGroupTitle != null && rawGroupTitle.trim().isNotEmpty)
             ? rawGroupTitle.trim()
             : null;
-    final preview = _formatPreview(message, l10n);
+    final preview = await _formatPreview(message, l10n);
+
+    if (!mounted || !ref.read(messageAlertSettingsProvider)) {
+      return;
+    }
 
     _lastMessageId = message.id;
     _dismissTimer?.cancel();
@@ -202,9 +208,26 @@ class _MessageAlertOverlayState extends ConsumerState<MessageAlertOverlay> {
     });
   }
 
-  static String _formatPreview(ChatMessage message, AppLocalizations l10n) {
+  Future<String> _formatPreview(ChatMessage message, AppLocalizations l10n) async {
     if (message.type == 'Call') {
       return l10n.t('chat_alert_call');
+    }
+    final isE2ee = message.isEncrypted || E2eeCrypto.parseE2eeEnvelope(message.content) != null;
+    if (isE2ee) {
+      final dec = await ref
+          .read(e2eeControllerProvider.notifier)
+          .decryptMessageContent(message.conversationId, message.content, isEncryptedHint: true);
+      if (dec.failed) {
+        return l10n.t('e2ee_encrypted_preview');
+      }
+      final decryptedText = dec.text.trim();
+      if (decryptedText.isNotEmpty) {
+        return decryptedText;
+      }
+      if (dec.attachments.isNotEmpty || message.attachments.isNotEmpty) {
+        return l10n.t('chat_alert_media');
+      }
+      return l10n.t('e2ee_encrypted_preview');
     }
     final content = message.content?.trim();
     if (content != null && content.isNotEmpty) {

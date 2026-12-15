@@ -18,6 +18,13 @@ class MyProfile {
     this.location,
     this.dateOfBirth,
     this.language = 'vi',
+    this.emailConfirmed = true,
+    this.profileVisibility = 'Everyone',
+    this.defaultPostVisibility = 'Friends',
+    this.whoCanMessage = 'Everyone',
+    this.whoCanCall = 'Everyone',
+    this.showOnlineStatus = true,
+    this.showReadReceipts = true,
   });
 
   final String id;
@@ -35,6 +42,13 @@ class MyProfile {
   final String language;
   final List<String> roles;
   final DateTime createdAt;
+  final bool emailConfirmed;
+  final String profileVisibility;
+  final String defaultPostVisibility;
+  final String whoCanMessage;
+  final String whoCanCall;
+  final bool showOnlineStatus;
+  final bool showReadReceipts;
 
   factory MyProfile.fromJson(Map<String, dynamic> json) {
     return MyProfile(
@@ -56,6 +70,13 @@ class MyProfile {
           .toList(growable: false),
       createdAt: DateTime.tryParse((json['createdAt'] ?? '').toString())?.toLocal() ??
           DateTime.now(),
+      emailConfirmed: json['emailConfirmed'] is bool ? json['emailConfirmed'] as bool : true,
+      profileVisibility: (json['profileVisibility'] ?? 'Everyone').toString(),
+      defaultPostVisibility: (json['defaultPostVisibility'] ?? 'Friends').toString(),
+      whoCanMessage: (json['whoCanMessage'] ?? 'Everyone').toString(),
+      whoCanCall: (json['whoCanCall'] ?? 'Everyone').toString(),
+      showOnlineStatus: json['showOnlineStatus'] is bool ? json['showOnlineStatus'] as bool : true,
+      showReadReceipts: json['showReadReceipts'] is bool ? json['showReadReceipts'] as bool : true,
     );
   }
 
@@ -65,6 +86,7 @@ class MyProfile {
         email: email,
         displayName: displayName,
         roles: roles,
+        emailConfirmed: emailConfirmed,
       );
 
   static String? _nullableString(dynamic value) {

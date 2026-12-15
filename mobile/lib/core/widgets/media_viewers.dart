@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -133,6 +134,73 @@ class _ImageLightboxPageState extends State<_ImageLightboxPage> {
   }
 }
 
+/// Mở trình xem ảnh toàn màn hình từ tệp cục bộ (đã giải mã E2EE).
+Future<void> showLocalImageLightbox(
+  BuildContext context, {
+  required File file,
+  String? caption,
+}) async {
+  await Navigator.of(context, rootNavigator: true).push<void>(
+    MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (_) => Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(
+          backgroundColor: Colors.black87,
+          foregroundColor: Colors.white,
+          title: caption != null && caption.isNotEmpty ? Text(caption) : null,
+          actions: [
+            IconButton(
+              onPressed: () => openLocalMediaFile(context, file),
+              icon: const Icon(Icons.open_in_new),
+            ),
+          ],
+        ),
+        body: InteractiveViewer(
+          minScale: 1,
+          maxScale: 4,
+          child: Center(
+            child: Image.file(file, fit: BoxFit.contain),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Mở trình phát video toàn màn hình từ tệp cục bộ (đã giải mã E2EE).
+Future<void> showLocalVideoPlayerDialog(
+  BuildContext context, {
+  required File file,
+  String? title,
+}) async {
+  await Navigator.of(context, rootNavigator: true).push<void>(
+    MaterialPageRoute<void>(
+      fullscreenDialog: true,
+      builder: (_) => _VideoPlayerPage(url: '', localFile: file, title: title),
+    ),
+  );
+}
+
+/// Mở tệp cục bộ đã giải mã bằng ứng dụng ngoài trên thiết bị.
+Future<void> openLocalMediaFile(BuildContext context, File file) async {
+  final l10n = AppLocalizations.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final launched = await launchUrl(
+      Uri.file(file.path),
+      mode: LaunchMode.externalApplication,
+    );
+    if (!launched && context.mounted) {
+      messenger.showSnackBar(SnackBar(content: Text(l10n.t('media_open_failed'))));
+    }
+  } catch (_) {
+    if (context.mounted) {
+      messenger.showSnackBar(SnackBar(content: Text(l10n.t('media_open_failed'))));
+    }
+  }
+}
+
 /// Mở trình phát video toàn màn hình (`video_player`).
 Future<void> showVideoPlayerDialog(
   BuildContext context, {
@@ -148,9 +216,10 @@ Future<void> showVideoPlayerDialog(
 }
 
 class _VideoPlayerPage extends StatefulWidget {
-  const _VideoPlayerPage({required this.url, this.title});
+  const _VideoPlayerPage({required this.url, this.localFile, this.title});
 
   final String url;
+  final File? localFile;
   final String? title;
 
   @override
@@ -166,9 +235,11 @@ class _VideoPlayerPageState extends State<_VideoPlayerPage> {
   @override
   void initState() {
     super.initState();
-    _controller = VideoPlayerController.networkUrl(
-      Uri.parse(AppConfig.resolveMediaUrl(widget.url)),
-    );
+    _controller = widget.localFile != null
+        ? VideoPlayerController.file(widget.localFile!)
+        : VideoPlayerController.networkUrl(
+            Uri.parse(AppConfig.resolveMediaUrl(widget.url)),
+          );
     unawaited(_init());
   }
 
@@ -223,11 +294,18 @@ class _VideoPlayerPageState extends State<_VideoPlayerPage> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
-          IconButton(
-            tooltip: l10n.t('media_open_external'),
-            onPressed: () => openExternalMediaUrl(context, widget.url),
-            icon: const Icon(Icons.open_in_new),
-          ),
+          if (widget.localFile != null)
+            IconButton(
+              tooltip: l10n.t('media_open_external'),
+              onPressed: () => openLocalMediaFile(context, widget.localFile!),
+              icon: const Icon(Icons.open_in_new),
+            )
+          else
+            IconButton(
+              tooltip: l10n.t('media_open_external'),
+              onPressed: () => openExternalMediaUrl(context, widget.url),
+              icon: const Icon(Icons.open_in_new),
+            ),
         ],
       ),
       body: _failed

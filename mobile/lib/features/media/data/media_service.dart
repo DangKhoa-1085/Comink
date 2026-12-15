@@ -213,6 +213,55 @@ class MediaService {
     );
   }
 
+  /// Tải tệp `.cenc` đã mã hóa đầu cuối (tối đa 50 MB) và đăng ký asset kèm `isEncrypted: true`.
+  Future<MediaAsset> uploadEncryptedBytes(
+    Uint8List encryptedBytes, {
+    required String logicalResourceType,
+    required String originalFileName,
+    required String originalMimeType,
+    int? width,
+    int? height,
+    double? durationSeconds,
+  }) async {
+    const maxEncryptedBytes = 50 * 1024 * 1024;
+    if (encryptedBytes.isEmpty || encryptedBytes.length > maxEncryptedBytes) {
+      throw const ApiException(code: 'MEDIA_TOO_LARGE');
+    }
+
+    // Luôn xin chữ ký File (raw) trên Cloudinary vì dữ liệu `.cenc` là nhị phân mã hóa.
+    final signature = await _requestSignature('Message', 'File');
+    final multipart = MultipartFile.fromBytes(encryptedBytes, filename: 'encrypted.cenc');
+    final uploaded = await _performUpload(
+      signature: signature,
+      multipartFile: multipart,
+      mimeType: 'application/octet-stream',
+      resourceType: 'File',
+      fileName: 'encrypted.cenc',
+      fallbackSizeBytes: encryptedBytes.length,
+    );
+
+    return _registerUploadedAsset(
+      uploaded: LocalUploadResult(
+        provider: uploaded.provider,
+        providerPublicId: uploaded.providerPublicId,
+        url: uploaded.url,
+        mimeType: 'application/octet-stream',
+        sizeBytes: encryptedBytes.length,
+        resourceType: logicalResourceType,
+        thumbnailUrl: null,
+        originalFilename: 'encrypted.cenc',
+        width: width,
+        height: height,
+        durationSeconds: durationSeconds,
+      ),
+      context: 'Message',
+      fallbackMimeType: 'application/octet-stream',
+      fallbackFileName: 'encrypted.cenc',
+      isEncrypted: true,
+      resourceTypeOverride: logicalResourceType,
+    );
+  }
+
   Future<MediaSignature> _requestSignature(String context, String resourceType) async {
     final signatureData = await _api.post(
       '/api/media/signature',
@@ -307,13 +356,15 @@ class MediaService {
     required String context,
     required String fallbackMimeType,
     required String fallbackFileName,
+    bool isEncrypted = false,
+    String? resourceTypeOverride,
   }) async {
     final registerData = await _api.post(
       '/api/media',
       data: {
         'providerPublicId': uploaded.providerPublicId,
         'url': uploaded.url,
-        'thumbnailUrl': uploaded.thumbnailUrl,
+        'thumbnailUrl': isEncrypted ? null : uploaded.thumbnailUrl,
         'mimeType': uploaded.mimeType.isEmpty ? fallbackMimeType : uploaded.mimeType,
         'sizeBytes': uploaded.sizeBytes,
         'width': uploaded.width,
@@ -321,6 +372,8 @@ class MediaService {
         'context': context,
         'originalFilename': uploaded.originalFilename ?? fallbackFileName,
         'durationSeconds': uploaded.durationSeconds,
+        if (isEncrypted) 'isEncrypted': true,
+        'resourceType': ?resourceTypeOverride,
       },
     );
     if (registerData is! Map) {

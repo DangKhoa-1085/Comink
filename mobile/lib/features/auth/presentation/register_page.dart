@@ -21,6 +21,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
   final _emailController = TextEditingController();
   final _displayNameController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _confirmPasswordController = TextEditingController();
   bool _isMasked = true;
 
   static final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
@@ -34,6 +35,7 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     _emailController.dispose();
     _displayNameController.dispose();
     _passwordController.dispose();
+    _confirmPasswordController.dispose();
     super.dispose();
   }
 
@@ -189,6 +191,27 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
                                 return _passwordPattern.hasMatch(text)
                                     ? null
                                     : l10n.t('validation_password');
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: _confirmPasswordController,
+                              obscureText: _isMasked,
+                              textInputAction: TextInputAction.done,
+                              autofillHints: const [AutofillHints.newPassword],
+                              onFieldSubmitted: (_) => _submit(),
+                              decoration: InputDecoration(
+                                labelText: l10n.t('auth_confirm_password'),
+                                prefixIcon: const Icon(Icons.lock_reset_outlined),
+                              ),
+                              validator: (value) {
+                                final text = value ?? '';
+                                if (text.isEmpty) {
+                                  return l10n.t('validation_required');
+                                }
+                                return text == _passwordController.text
+                                    ? null
+                                    : l10n.t('auth_password_mismatch');
                               },
                             ),
                             if (session.errorCode != null) ...[

@@ -6,6 +6,8 @@ import '../../../core/models/paged_result.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/network/providers.dart';
 import '../../../core/widgets/states.dart';
+import '../data/e2ee_crypto.dart';
+import '../data/e2ee_manager.dart';
 import '../domain/chat_models.dart';
 
 /// Kết quả người dùng chọn từ trang tìm kiếm: tin + từ khoá đã tìm (để tô sáng).
@@ -77,11 +79,28 @@ class _MessageSearchPageState extends ConsumerState<MessageSearchPage> {
             },
           );
       final page = PagedResult.fromJson(data, MessageSearchResult.fromJson);
+      var combined = append ? [..._results, ...page.items] : [...page.items];
+
+      // Trong một hội thoại cụ thể, giải mã thêm tin E2EE ở client vì máy chủ không đọc được ciphertext.
+      if (!append && widget.conversationId != null) {
+        final e2eeResults = await _searchEncryptedMessagesInConversation(
+          widget.conversationId!,
+          keyword,
+        );
+        final seenIds = combined.map((e) => e.messageId).toSet();
+        for (final item in e2eeResults) {
+          if (seenIds.add(item.messageId)) {
+            combined.add(item);
+          }
+        }
+        combined.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      }
+
       if (!mounted) {
         return;
       }
       setState(() {
-        _results = append ? [..._results, ...page.items] : page.items;
+        _results = combined;
         _cursor = page.nextCursor;
         _hasMore = page.hasMore;
       });
@@ -97,6 +116,60 @@ class _MessageSearchPageState extends ConsumerState<MessageSearchPage> {
           _loadingMore = false;
         });
       }
+    }
+  }
+
+  Future<List<MessageSearchResult>> _searchEncryptedMessagesInConversation(
+    String conversationId,
+    String keyword,
+  ) async {
+    final e2ee = ref.read(e2eeControllerProvider.notifier);
+    if (!ref.read(e2eeControllerProvider).isReady) {
+      return const [];
+    }
+
+    try {
+      final data = await ref.read(apiClientProvider).get(
+        '/api/conversations/$conversationId/messages',
+        query: {'limit': 100},
+      );
+      final page = PagedResult.fromJson(data, ChatMessage.fromJson);
+      final q = keyword.toLowerCase();
+      final matches = <MessageSearchResult>[];
+
+      for (final msg in page.items) {
+        if (msg.isDeleted) continue;
+        final isE2ee = msg.isEncrypted || E2eeCrypto.parseE2eeEnvelope(msg.content) != null;
+        if (!isE2ee) continue;
+
+        final dec = await e2ee.decryptMessageContent(
+          conversationId,
+          msg.content,
+          isEncryptedHint: true,
+        );
+        if (dec.failed) continue;
+        final attachmentMatch = dec.attachments.any(
+          (a) => a.name.toLowerCase().contains(q),
+        );
+        if (dec.text.toLowerCase().contains(q) || attachmentMatch) {
+          matches.add(
+            MessageSearchResult(
+              messageId: msg.id,
+              conversationId: msg.conversationId,
+              conversationType: 'Direct',
+              senderId: msg.senderId,
+              senderDisplayName: msg.senderId,
+              contentPreview: dec.text.trim().isNotEmpty
+                  ? dec.text.trim()
+                  : (dec.attachments.isNotEmpty ? dec.attachments.first.name : ''),
+              createdAt: msg.createdAt,
+            ),
+          );
+        }
+      }
+      return matches;
+    } catch (_) {
+      return const [];
     }
   }
 

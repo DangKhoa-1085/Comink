@@ -19,6 +19,7 @@ import '../../locket/data/locket_providers.dart';
 import '../data/public_profile_providers.dart';
 import '../domain/public_profile.dart';
 import '../../chats/data/chat_providers.dart';
+import '../../reports/report_sheet.dart';
 import 'albums_section.dart';
 
 /// Hồ sơ công khai của người dùng khác: ảnh bìa thương hiệu, kết bạn, theo dõi, nhắn tin và bài viết.
@@ -58,9 +59,25 @@ class PublicUserPage extends ConsumerWidget {
                   }
                 } else if (value == 'unblock') {
                   await _unblockUser(context, ref, profileValue.id);
+                } else if (value == 'report') {
+                  await showReportSheet(
+                    context,
+                    targetType: 'User',
+                    targetId: profileValue.id,
+                  );
                 }
               },
               itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: 'report',
+                  child: Row(
+                    children: [
+                      Icon(Icons.flag_outlined, size: 18, color: colors.error),
+                      const SizedBox(width: 8),
+                      Text(l10n.t('report_action')),
+                    ],
+                  ),
+                ),
                 PopupMenuItem(
                   value: isBlockedByMe ? 'unblock' : 'block',
                   child: Text(

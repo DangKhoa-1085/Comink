@@ -3,16 +3,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/i18n/app_localizations.dart';
+import '../features/ai/presentation/ai_chat_page.dart';
 import '../features/auth/data/session_controller.dart';
+import '../features/auth/presentation/forgot_password_page.dart';
 import '../features/auth/presentation/login_page.dart';
 import '../features/auth/presentation/register_page.dart';
+import '../features/auth/presentation/reset_password_page.dart';
+import '../features/auth/presentation/verify_email_page.dart';
 import '../features/chats/presentation/chat_page.dart';
 import '../features/chats/presentation/chats_page.dart';
 import '../features/feed/presentation/feed_page.dart';
 import '../features/friends/presentation/friends_page.dart';
 import '../features/notifications/presentation/notifications_page.dart';
+import '../features/profile/presentation/privacy_settings_page.dart';
 import '../features/profile/presentation/profile_page.dart';
 import '../features/profile/presentation/public_user_page.dart';
+import '../features/profile/presentation/sessions_page.dart';
 import '../features/shell/home_shell.dart';
 import '../features/shell/splash_page.dart';
 
@@ -27,17 +33,21 @@ final routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final session = ref.read(sessionControllerProvider);
       final path = state.matchedLocation;
-      final isAuthPage = path == '/login' || path == '/register';
+      final isPublicAuthOnly = path == '/login' ||
+          path == '/register' ||
+          path == '/forgot-password' ||
+          path == '/reset-password';
+      final isAuthOrVerify = isPublicAuthOnly || path == '/verify-email';
 
       if (session.isUnknown) {
         return path == '/splash' ? null : '/splash';
       }
 
       if (!session.isAuthenticated) {
-        return isAuthPage ? null : '/login';
+        return isAuthOrVerify ? null : '/login';
       }
 
-      if (path == '/splash' || isAuthPage) {
+      if (path == '/splash' || isPublicAuthOnly) {
         return '/feed';
       }
 
@@ -55,6 +65,24 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/register',
         builder: (context, state) => const RegisterPage(),
+      ),
+      GoRoute(
+        path: '/forgot-password',
+        builder: (context, state) => const ForgotPasswordPage(),
+      ),
+      GoRoute(
+        path: '/reset-password',
+        builder: (context, state) => ResetPasswordPage(
+          initialEmail: state.uri.queryParameters['email'] ?? '',
+          initialToken: state.uri.queryParameters['token'] ?? '',
+        ),
+      ),
+      GoRoute(
+        path: '/verify-email',
+        builder: (context, state) => VerifyEmailPage(
+          initialUserId: state.uri.queryParameters['userId'] ?? '',
+          initialToken: state.uri.queryParameters['token'] ?? '',
+        ),
       ),
       ShellRoute(
         builder: (context, state, child) => HomeShell(
@@ -102,6 +130,18 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/notifications',
         builder: (context, state) => const NotificationsPage(),
+      ),
+      GoRoute(
+        path: '/settings/privacy',
+        builder: (context, state) => const PrivacySettingsPage(),
+      ),
+      GoRoute(
+        path: '/settings/sessions',
+        builder: (context, state) => const SessionsPage(),
+      ),
+      GoRoute(
+        path: '/ai',
+        builder: (context, state) => const AiChatPage(),
       ),
     ],
     errorBuilder: (context, state) => Scaffold(

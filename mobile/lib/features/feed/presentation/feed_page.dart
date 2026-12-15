@@ -13,9 +13,12 @@ import '../../../core/network/providers.dart';
 import '../../../core/widgets/app_avatar.dart';
 import '../../../core/widgets/media_viewers.dart';
 import '../../../core/widgets/states.dart';
+import '../../ai/presentation/ai_writing_assist_dialog.dart';
+import '../../auth/data/session_controller.dart';
 import '../../locket/data/locket_providers.dart';
 import '../../locket/presentation/locket_stage_card.dart';
 import '../../media/data/media_service.dart';
+import '../../reports/report_sheet.dart';
 import '../data/feed_providers.dart';
 import '../domain/post.dart';
 import 'comments_sheet.dart';
@@ -249,6 +252,8 @@ class _PostCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
+    final currentUserId = ref.watch(sessionControllerProvider).user?.id;
+    final isOwn = currentUserId != null && currentUserId == post.author.id;
 
     return Card(
       child: Padding(
@@ -283,6 +288,32 @@ class _PostCard extends ConsumerWidget {
                   ),
                 ),
                 _VisibilityChip(visibility: post.visibility),
+                if (!isOwn)
+                  PopupMenuButton<String>(
+                    padding: EdgeInsets.zero,
+                    iconSize: 20,
+                    onSelected: (value) {
+                      if (value == 'report') {
+                        showReportSheet(
+                          context,
+                          targetType: 'Post',
+                          targetId: post.id,
+                        );
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: 'report',
+                        child: Row(
+                          children: [
+                            Icon(Icons.flag_outlined, size: 18, color: colors.error),
+                            const SizedBox(width: 8),
+                            Text(l10n.t('report_action')),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
               ],
             ),
             if (post.content != null) ...[
@@ -854,6 +885,21 @@ class _CreatePostDialogState extends ConsumerState<_CreatePostDialog> {
                     onPressed: _posting || _uploading ? null : _pickVideo,
                     icon: const Icon(Icons.videocam_outlined, size: 18),
                     label: Text(l10n.t('feed_add_video')),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: _posting || _uploading
+                        ? null
+                        : () async {
+                            final suggested = await showAiWritingAssistDialog(
+                              context,
+                              initialTopic: _controller.text,
+                            );
+                            if (suggested != null && suggested.trim().isNotEmpty && mounted) {
+                              _controller.text = suggested;
+                            }
+                          },
+                    icon: const Icon(Icons.auto_awesome, size: 18),
+                    label: Text(l10n.t('ai_write_assist')),
                   ),
                   Text(
                     '${_media.length}/${MediaService.maxImagesPerPost}',

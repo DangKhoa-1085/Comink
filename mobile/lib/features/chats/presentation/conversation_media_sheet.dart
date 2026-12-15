@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,6 +13,9 @@ import '../../../core/widgets/media_viewers.dart';
 import '../../../core/widgets/states.dart';
 import '../../media/data/media_service.dart';
 import '../../media/domain/media_models.dart';
+import '../data/e2ee_crypto.dart';
+import '../data/e2ee_manager.dart';
+import '../domain/chat_models.dart';
 
 /// Mở kho Ảnh, Video & Tệp đã gửi trong hội thoại (`GET /api/conversations/{id}/media`).
 Future<void> showConversationMediaSheet(
@@ -76,6 +80,7 @@ class _ConversationMediaPageState extends ConsumerState<_ConversationMediaPage> 
         },
       );
       final page = PagedResult.fromJson(data, ConversationMediaItem.fromJson);
+      await _hydrateE2eeMetadataIfNeeded(page.items);
       if (!mounted) {
         return;
       }
@@ -175,6 +180,9 @@ class _ConversationMediaPageState extends ConsumerState<_ConversationMediaPage> 
                                         return _buildLoadMore(l10n);
                                       }
                                       final item = _items[index];
+                                      if (item.isEncrypted) {
+                                        return _EncryptedMediaListTile(item: item);
+                                      }
                                       return Card(
                                         child: ListTile(
                                           leading: Icon(
@@ -217,6 +225,9 @@ class _ConversationMediaPageState extends ConsumerState<_ConversationMediaPage> 
                                         ),
                                         itemBuilder: (context, index) {
                                           final item = _items[index];
+                                          if (item.isEncrypted) {
+                                            return _EncryptedMediaGridTile(item: item);
+                                          }
                                           if (item.isFile) {
                                             return InkWell(
                                               borderRadius: BorderRadius.circular(10),
@@ -348,6 +359,238 @@ class _ConversationMediaPageState extends ConsumerState<_ConversationMediaPage> 
                 onPressed: () => unawaited(_load(reset: false)),
                 child: Text(l10n.t('media_load_more')),
               ),
+      ),
+    );
+  }
+
+  Future<void> _hydrateE2eeMetadataIfNeeded(List<ConversationMediaItem> items) async {
+    final e2ee = ref.read(e2eeControllerProvider.notifier);
+    final missing = items.any(
+      (i) => i.isEncrypted && e2ee.getAttachmentMeta(i.mediaId) == null,
+    );
+    if (!missing || !ref.read(e2eeControllerProvider).isReady) {
+      return;
+    }
+    try {
+      await e2ee.syncConversationKeys(widget.conversationId);
+      final data = await ref.read(apiClientProvider).get(
+        '/api/conversations/${widget.conversationId}/messages',
+        query: {'limit': 60},
+      );
+      final page = PagedResult.fromJson(data, ChatMessage.fromJson);
+      for (final msg in page.items) {
+        if (msg.isEncrypted || E2eeCrypto.parseE2eeEnvelope(msg.content) != null) {
+          await e2ee.decryptMessageContent(
+            widget.conversationId,
+            msg.content,
+            isEncryptedHint: true,
+          );
+        }
+      }
+    } catch (_) {
+      // Sẽ hiển thị trạng thái khóa nếu chưa giải mã được metadata.
+    }
+  }
+}
+
+class _EncryptedMediaListTile extends ConsumerWidget {
+  const _EncryptedMediaListTile({required this.item});
+
+  final ConversationMediaItem item;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final e2ee = ref.read(e2eeControllerProvider.notifier);
+    final meta = e2ee.getAttachmentMeta(item.mediaId);
+
+    return Card(
+      child: ListTile(
+        leading: Icon(Icons.lock_outline, color: colors.primary),
+        title: Text(
+          meta?.name ?? item.originalFilename ?? l10n.t('chat_file'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          '${item.senderDisplayName} · ${MediaService.formatFileSize(meta?.size ?? item.sizeBytes)}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: const Icon(Icons.download_outlined),
+        onTap: () async {
+          if (meta == null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(l10n.t('e2ee_cannot_decrypt_media'))),
+            );
+            return;
+          }
+          try {
+            final file = await e2ee.resolveDecryptedMediaFile(
+              mediaId: item.mediaId,
+              url: item.url,
+              fallbackFileName: meta.name,
+            );
+            if (!context.mounted) return;
+            await openLocalMediaFile(context, file);
+          } catch (_) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(l10n.t('e2ee_cannot_decrypt_media'))),
+              );
+            }
+          }
+        },
+      ),
+    );
+  }
+}
+
+class _EncryptedMediaGridTile extends ConsumerStatefulWidget {
+  const _EncryptedMediaGridTile({required this.item});
+
+  final ConversationMediaItem item;
+
+  @override
+  ConsumerState<_EncryptedMediaGridTile> createState() =>
+      _EncryptedMediaGridTileState();
+}
+
+class _EncryptedMediaGridTileState extends ConsumerState<_EncryptedMediaGridTile> {
+  File? _file;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.item.isFile) {
+      unawaited(_resolve());
+    }
+  }
+
+  Future<void> _resolve() async {
+    final e2ee = ref.read(e2eeControllerProvider.notifier);
+    final meta = e2ee.getAttachmentMeta(widget.item.mediaId);
+    if (meta == null) {
+      if (mounted) setState(() => _failed = true);
+      return;
+    }
+    try {
+      final f = await e2ee.resolveDecryptedMediaFile(
+        mediaId: widget.item.mediaId,
+        url: widget.item.url,
+        fallbackFileName: meta.name,
+      );
+      if (mounted) setState(() => _file = f);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final e2ee = ref.read(e2eeControllerProvider.notifier);
+    final meta = e2ee.getAttachmentMeta(widget.item.mediaId);
+
+    if (widget.item.isFile || _failed) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: () async {
+          if (meta == null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(l10n.t('e2ee_cannot_decrypt_media'))),
+            );
+            return;
+          }
+          try {
+            final file = _file ??
+                await e2ee.resolveDecryptedMediaFile(
+                  mediaId: widget.item.mediaId,
+                  url: widget.item.url,
+                  fallbackFileName: meta.name,
+                );
+            if (!context.mounted) return;
+            await openLocalMediaFile(context, file);
+          } catch (_) {
+            if (context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(l10n.t('e2ee_cannot_decrypt_media'))),
+              );
+            }
+          }
+        },
+        child: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: colors.outlineVariant),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.lock_outline, color: colors.primary),
+              const SizedBox(height: 4),
+              Text(
+                meta?.name ?? widget.item.originalFilename ?? l10n.t('chat_file'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 10.5),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final file = _file;
+    if (file == null) {
+      return Container(
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: const Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))),
+      );
+    }
+
+    if (widget.item.isVideo) {
+      return GestureDetector(
+        onTap: () => unawaited(
+          showLocalVideoPlayerDialog(
+            context,
+            file: file,
+            title: meta?.name ?? widget.item.originalFilename,
+          ),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            color: const Color(0xFF0F172A),
+            child: const Center(
+              child: Icon(Icons.play_circle_fill, color: Colors.white, size: 32),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return GestureDetector(
+      onTap: () => unawaited(
+        showLocalImageLightbox(
+          context,
+          file: file,
+          caption: widget.item.senderDisplayName,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.file(file, fit: BoxFit.cover),
       ),
     );
   }

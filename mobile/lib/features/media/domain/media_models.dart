@@ -381,6 +381,7 @@ class ConversationMediaItem {
     this.width,
     this.height,
     this.durationSeconds,
+    this.isEncrypted = false,
   });
 
   final String mediaId;
@@ -397,6 +398,7 @@ class ConversationMediaItem {
   final int? height;
   final double? durationSeconds;
   final DateTime createdAt;
+  final bool isEncrypted;
 
   bool get isVideo => resourceType == 'Video';
   bool get isFile => resourceType == 'File';
@@ -418,5 +420,6 @@ class ConversationMediaItem {
         height: _nullableIntVal(json['height']),
         durationSeconds: _nullableDoubleVal(json['durationSeconds']),
         createdAt: _parseMediaDate(json['createdAt']),
+        isEncrypted: json['isEncrypted'] == true,
       );
 }

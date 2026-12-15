@@ -187,6 +187,7 @@ class SessionController extends Notifier<SessionState> {
       roles: (json['roles'] as List<dynamic>? ?? const [])
           .map((role) => role.toString())
           .toList(growable: false),
+      emailConfirmed: json['emailConfirmed'] is bool ? json['emailConfirmed'] as bool : true,
     );
   }
 

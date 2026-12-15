@@ -6,6 +6,7 @@ class AuthUser {
     required this.email,
     required this.displayName,
     required this.roles,
+    this.emailConfirmed = true,
   });
 
   final String id;
@@ -13,6 +14,7 @@ class AuthUser {
   final String email;
   final String displayName;
   final List<String> roles;
+  final bool emailConfirmed;
 
   bool get isAdmin => roles.contains('Admin');
 
@@ -25,6 +27,7 @@ class AuthUser {
       roles: (json['roles'] as List<dynamic>? ?? const [])
           .map((role) => role.toString())
           .toList(growable: false),
+      emailConfirmed: json['emailConfirmed'] is bool ? json['emailConfirmed'] as bool : true,
     );
   }
 
@@ -34,6 +37,7 @@ class AuthUser {
         'email': email,
         'displayName': displayName,
         'roles': roles,
+        'emailConfirmed': emailConfirmed,
       };
 }
 
