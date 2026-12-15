@@ -7,11 +7,13 @@ import {
   Ban,
   Bell,
   BellOff,
+  ChevronDown,
   FileText,
   Film,
   ImagePlus,
   Images,
   Loader2,
+  MoreHorizontal,
   Pencil,
   Phone,
   Pin,
@@ -165,6 +167,7 @@ function ChatPageView() {
   // NC Ưu tiên 2 — Đợt B: panel ghim, tìm kiếm, chuyển tiếp, tắt thông báo, chế độ ngữ cảnh.
   const [pinnedOpen, setPinnedOpen] = useState(false)
   const [mediaOpen, setMediaOpen] = useState(false)
+  const [headerMenuOpen, setHeaderMenuOpen] = useState(false)
   const [muteOpen, setMuteOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [groupInfoOpen, setGroupInfoOpen] = useState(false)
@@ -177,6 +180,7 @@ function ChatPageView() {
   const [searchTerm, setSearchTerm] = useState('')
   const [forwarding, setForwarding] = useState<ChatMessage | null>(null)
   const [context, setContext] = useState<{ targetId: string; data: MessageContext } | null>(null)
+  const headerMenuRef = useRef<HTMLDivElement | null>(null)
   const imageInputRef = useRef<HTMLInputElement | null>(null)
   const videoInputRef = useRef<HTMLInputElement | null>(null)
   const documentInputRef = useRef<HTMLInputElement | null>(null)
@@ -202,6 +206,31 @@ function ChatPageView() {
       void e2eeManager.syncConversationKeys(conversationId)
     }
   }, [conversationId, conversationQuery.data, e2eeStatus])
+
+  // Đóng menu tùy chọn header khi bấm ra ngoài hoặc nhấn phím Escape.
+  useEffect(() => {
+    if (!headerMenuOpen) {
+      return
+    }
+    const handlePointerDown = (event: MouseEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(event.target as Node)) {
+        setHeaderMenuOpen(false)
+        setMuteOpen(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setHeaderMenuOpen(false)
+        setMuteOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [headerMenuOpen])
 
   const messagesQuery = useInfiniteQuery({
     queryKey: ['messages', conversationId],
@@ -240,6 +269,7 @@ function ChatPageView() {
       )
       queryClient.invalidateQueries({ queryKey: ['conversations'] })
       setMuteOpen(false)
+      setHeaderMenuOpen(false)
     },
     onError: showError,
   })
@@ -1112,9 +1142,18 @@ function ChatPageView() {
               />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold transition-colors group-hover:text-sky-600 dark:group-hover:text-sky-400">
-                {peerName}
-              </p>
+              <div className="flex items-center gap-1.5">
+                <p className="truncate text-sm font-semibold transition-colors group-hover:text-sky-600 dark:group-hover:text-sky-400">
+                  {peerName}
+                </p>
+                <span
+                  className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"
+                  title={t('e2ee.badge_label')}
+                >
+                  <ShieldCheck className="h-3 w-3" />
+                  <span className="hidden sm:inline">E2EE</span>
+                </span>
+              </div>
               <p className="truncate text-xs text-slate-500">
                 {peerStatus ?? `@${peer.userName}`}
               </p>
@@ -1138,7 +1177,16 @@ function ChatPageView() {
               <Avatar name={peerName} url={null} size="sm" />
             )}
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold">{peerName}</p>
+              <div className="flex items-center gap-1.5">
+                <p className="truncate text-sm font-semibold">{peerName}</p>
+                <span
+                  className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400"
+                  title={t('e2ee.badge_label')}
+                >
+                  <ShieldCheck className="h-3 w-3" />
+                  <span className="hidden sm:inline">E2EE</span>
+                </span>
+              </div>
               {isGroup && (
                 <p className="truncate text-xs text-slate-500">
                   {`${t('chat.member_count', { count: conversation.members.length })} · ${t(
@@ -1151,7 +1199,7 @@ function ChatPageView() {
           </button>
         )}
 
-        {/* Gọi thoại/video ngay trong hội thoại (docs/05_api_contract.md mục 9.2) */}
+        {/* Giữ ngoài đúng 3 nút: Gọi thoại, Gọi video, Ghim tin nhắn — gom các tính năng khác vào menu ⋯ */}
         <div className="flex items-center gap-1">
           <Button
             variant="ghost"
@@ -1173,18 +1221,6 @@ function ChatPageView() {
           >
             <Video className="h-4 w-4" />
           </Button>
-
-          {/* NC Ưu tiên 2: ghim, ảnh đã gửi, tìm kiếm trong hội thoại, bảo mật E2EE, tắt thông báo. */}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setSafetyModalOpen(true)}
-            title={t('e2ee.safety_title')}
-            aria-label={t('e2ee.safety_title')}
-            className="text-emerald-600 hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-500/10"
-          >
-            <ShieldCheck className="h-4 w-4" />
-          </Button>
           <Button
             variant="ghost"
             size="sm"
@@ -1204,90 +1240,194 @@ function ChatPageView() {
               </span>
             )}
           </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setPinnedOpen(false)
-              setMediaOpen((open) => !open)
-            }}
-            title={t('chat.shared_media')}
-            aria-label={t('chat.shared_media')}
-            aria-expanded={mediaOpen}
-            className={mediaOpen ? 'bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300' : undefined}
-          >
-            <Images className="h-4 w-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setSearchOpen(true)}
-            title={t('chat.search_in_conversation')}
-            aria-label={t('chat.search_in_conversation')}
-          >
-            <Search className="h-4 w-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => void openSummary()}
-            title={t('ai.summarize_btn')}
-            aria-label={t('ai.summarize_btn')}
-            className="text-sky-600 hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-500/10"
-          >
-            <Sparkles className="h-4 w-4" />
-          </Button>
-          {isGroup && (
+
+          <div ref={headerMenuRef} className="relative">
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setGroupInfoOpen(true)}
-              title={t('chat.group_info')}
-              aria-label={t('chat.group_info')}
-              aria-expanded={groupInfoOpen}
+              onClick={() => {
+                setHeaderMenuOpen((open) => {
+                  const next = !open
+                  if (!next) setMuteOpen(false)
+                  return next
+                })
+              }}
+              title={t('chat.more_options')}
+              aria-label={t('chat.more_options')}
+              aria-expanded={headerMenuOpen}
+              className={`relative ${
+                headerMenuOpen || mediaOpen
+                  ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100'
+                  : ''
+              }`}
             >
-              <Users className="h-4 w-4" />
+              <MoreHorizontal className="h-4 w-4" />
+              {isMuted && (
+                <span
+                  className="absolute right-1 top-1 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white dark:ring-[#121826]"
+                  title={t('chat.muted')}
+                />
+              )}
             </Button>
-          )}
-          {!isGroup && peer && !isConversationBlocked && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setConfirmingBlock(true)}
-              title={t('social.block_user_full')}
-              aria-label={t('social.block_user_full')}
-              className="text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
-            >
-              <Ban className="h-4 w-4" />
-            </Button>
-          )}
-          <div className="relative">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setMuteOpen((open) => !open)}
-              title={isMuted ? t('chat.unmute') : t('chat.mute')}
-              aria-label={isMuted ? t('chat.unmute') : t('chat.mute')}
-              aria-expanded={muteOpen}
-            >
-              {isMuted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
-            </Button>
-            {muteOpen && (
+
+            {headerMenuOpen && (
               <div
                 role="menu"
-                className="absolute right-0 top-full z-30 mt-1 w-48 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 text-sm text-slate-700 shadow-lg dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                aria-label={t('chat.more_options')}
+                className="absolute right-0 top-full z-30 mt-2 w-72 overflow-hidden rounded-2xl border border-slate-200 bg-white p-1.5 text-sm text-slate-700 shadow-2xl dark:border-slate-700 dark:bg-[#121826] dark:text-slate-200"
               >
-                {MUTE_OPTIONS.map((option) => (
+                <p className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  {t('chat.menu_section_content')}
+                </p>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setPinnedOpen(false)
+                    setMediaOpen((open) => !open)
+                    setHeaderMenuOpen(false)
+                  }}
+                  className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium transition hover:bg-slate-100 dark:hover:bg-slate-800 ${
+                    mediaOpen ? 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300' : ''
+                  }`}
+                >
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-600 dark:text-sky-400">
+                    <Images className="h-4 w-4" />
+                  </span>
+                  <span className="flex-1 truncate">{t('chat.shared_media')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setHeaderMenuOpen(false)
+                    setSearchOpen(true)
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium transition hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+                    <Search className="h-4 w-4" />
+                  </span>
+                  <span className="flex-1 truncate">{t('chat.search_in_conversation')}</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setHeaderMenuOpen(false)
+                    void openSummary()
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium transition hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-cyan-500/15 text-cyan-600 dark:text-cyan-400">
+                    <Sparkles className="h-4 w-4" />
+                  </span>
+                  <span className="flex-1 truncate">{t('ai.summarize_btn')}</span>
+                </button>
+
+                <div className="my-1.5 border-t border-slate-200/80 dark:border-slate-700/80" />
+                <p className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  {t('chat.menu_section_settings')}
+                </p>
+
+                {isGroup && (
                   <button
-                    key={option.duration}
                     type="button"
                     role="menuitem"
-                    onClick={() => muteMutation.mutate(option.duration)}
-                    className="block w-full rounded-lg px-2 py-1.5 text-left hover:bg-slate-100 dark:hover:bg-slate-800"
+                    onClick={() => {
+                      setHeaderMenuOpen(false)
+                      setGroupInfoOpen(true)
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium transition hover:bg-slate-100 dark:hover:bg-slate-800"
                   >
-                    {t(option.label)}
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-violet-500/15 text-violet-600 dark:text-violet-400">
+                      <Users className="h-4 w-4" />
+                    </span>
+                    <span className="flex-1 truncate">{t('chat.group_info')}</span>
                   </button>
-                ))}
+                )}
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setHeaderMenuOpen(false)
+                    setSafetyModalOpen(true)
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium transition hover:bg-slate-100 dark:hover:bg-slate-800"
+                >
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                    <ShieldCheck className="h-4 w-4" />
+                  </span>
+                  <span className="flex-1 truncate">{t('e2ee.safety_title')}</span>
+                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    {t('chat.e2ee_on_badge')}
+                  </span>
+                </button>
+
+                <div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    aria-expanded={muteOpen}
+                    onClick={() => setMuteOpen((open) => !open)}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-medium transition hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                      {isMuted ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
+                    </span>
+                    <span className="flex-1 truncate">{t('chat.notifications_label')}</span>
+                    <span className="text-[11px] text-slate-400">
+                      {isMuted ? t('chat.notifications_muted') : t('chat.notifications_on')}
+                    </span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                        muteOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {muteOpen && (
+                    <div className="mb-1 ml-9 mr-1 mt-1 grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1.5 dark:border-slate-700 dark:bg-[#0B0F1A]">
+                      {MUTE_OPTIONS.map((option) => (
+                        <button
+                          key={option.duration}
+                          type="button"
+                          onClick={() => muteMutation.mutate(option.duration)}
+                          disabled={muteMutation.isPending}
+                          className={`rounded-lg px-2 py-1 text-left text-[11px] transition hover:bg-white dark:hover:bg-slate-800 ${
+                            option.duration === 'Forever' ? 'col-span-2' : ''
+                          }`}
+                        >
+                          {t(option.label)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {!isGroup && peer && !isConversationBlocked && (
+                  <>
+                    <div className="my-1.5 border-t border-slate-200/80 dark:border-slate-700/80" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setHeaderMenuOpen(false)
+                        setConfirmingBlock(true)
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-xs font-semibold text-rose-600 transition hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/50"
+                    >
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-500/15">
+                        <Ban className="h-4 w-4" />
+                      </span>
+                      <span className="flex-1 truncate">{t('social.block_user_full')}</span>
+                    </button>
+                  </>
+                )}
               </div>
             )}
           </div>
