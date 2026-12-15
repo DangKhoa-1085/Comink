@@ -24,10 +24,11 @@ public record SendMessageRequest(
     Guid ClientMessageId,
     string? Content,
     IReadOnlyList<Guid>? MediaIds,
-    Guid? ReplyToMessageId = null);
+    Guid? ReplyToMessageId = null,
+    bool IsEncrypted = false);
 
 /// <summary>Yêu cầu chỉnh sửa nội dung tin nhắn (NC Giai đoạn 7 — 24 giờ, chỉ người gửi).</summary>
-public record EditMessageRequest(string? Content);
+public record EditMessageRequest(string? Content, bool IsEncrypted = false);
 
 /// <summary>Yêu cầu thả một cảm xúc lên tin nhắn. <c>Reaction</c> là khoá trong <c>ReactionCatalog</c>.</summary>
 public record ReactionRequest(string Reaction);
@@ -102,7 +103,8 @@ public record MessageAttachmentDto(
     string? MimeType = null,
     string? OriginalFilename = null,
     long SizeBytes = 0,
-    decimal? DurationSeconds = null);
+    decimal? DurationSeconds = null,
+    bool IsEncrypted = false);
 
 /// <summary>Ảnh chụp tối thiểu của tin được phản hồi, hiển thị trong bong bóng trích dẫn.</summary>
 /// <param name="IsDeleted">Tin gốc đã bị thu hồi — client hiện "Tin nhắn đã bị thu hồi".</param>
@@ -112,7 +114,8 @@ public record MessageQuoteDto(
     string SenderDisplayName,
     string? ContentPreview,
     string Type,
-    bool IsDeleted);
+    bool IsDeleted,
+    bool IsEncrypted = false);
 
 /// <summary>Nguồn của một tin chuyển tiếp (tên người gửi gốc, không lộ nội dung cũ).</summary>
 public record ForwardedFromDto(Guid MessageId, Guid SenderId, string SenderDisplayName);
@@ -134,7 +137,8 @@ public record MessageDto(
     ForwardedFromDto? ForwardedFrom,
     DateTimeOffset? EditedAt,
     DateTimeOffset? DeletedAt,
-    IReadOnlyList<ReactionSummaryDto> Reactions);
+    IReadOnlyList<ReactionSummaryDto> Reactions,
+    bool IsEncrypted = false);
 
 /// <summary>Hội thoại đầy đủ (chi tiết).</summary>
 public record ConversationDto(
@@ -173,7 +177,8 @@ public record ConversationLastMessageDto(
     string Preview,
     string Type,
     DateTimeOffset CreatedAt,
-    bool IsDeleted);
+    bool IsDeleted,
+    bool IsEncrypted = false);
 
 /// <summary>Một tin đang được ghim trong hội thoại.</summary>
 public record PinnedMessageDto(
@@ -220,7 +225,8 @@ public record ConversationMediaItemDto(
     string? MimeType = null,
     string? OriginalFilename = null,
     long SizeBytes = 0,
-    decimal? DurationSeconds = null);
+    decimal? DurationSeconds = null,
+    bool IsEncrypted = false);
 
 /// <summary>Ghim hoặc bỏ ghim hội thoại (tối đa 5 hội thoại ghim theo từng người dùng).</summary>
 public record PinConversationRequest(bool IsPinned);

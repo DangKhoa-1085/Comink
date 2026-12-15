@@ -955,6 +955,26 @@ Mọi trạng thái dưới đây lưu riêng trên từng thành viên (`conver
 - `ConversationDto` và `ConversationSummaryDto` bổ sung các trường: `isPinned`, `pinnedAt`, `category`, `isMarkedUnread`, `isHidden`.
 - Lỗi bổ sung: `CONVERSATION_PIN_LIMIT_REACHED` (400), `HIDDEN_CHAT_PIN_REQUIRED` (400), `HIDDEN_CHAT_PIN_INVALID` (403).
 
+### 8.26. Mã hóa đầu cuối (E2EE) — `/api/e2ee`
+
+Áp dụng mặc định cho tin nhắn 1–1, tin nhắn nhóm và tệp đính kèm (`IsEncrypted = true`). Máy chủ **không giữ** khóa riêng tư gốc hay khóa phòng AES-256 giải mã; chỉ lưu bản sao lưu khóa riêng tư đã mã hóa từ mã PIN 6 số (`user_e2ee_keys`) và các phong bì khóa phòng (`conversation_e2ee_keys`).
+
+| Method | Đường dẫn | Body | Phản hồi chính | Ghi chú |
+|---|---|---|---|---|
+| `GET` | `/api/e2ee/keys/me` | — | `200 UserE2eeKeyDto` | `404 E2EE_KEY_NOT_FOUND` nếu tài khoản chưa thiết lập PIN/khóa |
+| `PUT` | `/api/e2ee/keys` | `UpsertUserE2eeKeyRequest` | `200 UserE2eeKeyDto` | Tạo mới hoặc đặt lại khóa định danh & bản sao lưu PIN (`kdfIterations`: 100.000–1.000.000) |
+| `GET` | `/api/e2ee/conversations/{conversationId}/keys` | — | `200 ConversationE2eeKeysDto` | Trả `currentKeyVersion`, `needsKeyRotation`, danh sách `myEnvelopes` và `members` (`publicKeyJwk`, `keyFingerprint`, `hasCurrentKeyEnvelope`) |
+| `POST` | `/api/e2ee/conversations/{conversationId}/keys` | `PublishConversationE2eeKeysRequest` | `200 ConversationE2eeKeysDto` | Khi `distributeOnly = false`: yêu cầu `keyVersion = currentKeyVersion + 1` (trùng phiên bản trả `409 E2EE_KEY_VERSION_CONFLICT`). Khi `distributeOnly = true`: bổ sung phong bì cho thành viên chưa có ở `currentKeyVersion` |
+
+- **DTO & Media mở rộng:**
+  - `SendMessageRequest`, `EditMessageRequest`, `MessageDto`, `MessageAttachmentDto`, `MessageQuoteDto`, `ConversationLastMessageDto`, `ConversationMediaItemDto` bổ sung `isEncrypted` (`bool`).
+  - `RegisterMediaRequest`, `LocalUploadResultDto`, `MediaAssetDto` bổ sung `isEncrypted` và `resourceType`: với `context = "Message"` và `isEncrypted = true`, chấp nhận tệp `.cenc` (`application/octet-stream` / `application/x-comink-encrypted`) dung lượng tối đa **50 MB** (`E2eeRules.MaxEncryptedMediaBytes`), lưu `originalFilename = "encrypted.cenc"`, `thumbnailUrl = null` nhưng vẫn giữ `resourceType` logic (`Image`/`Video`/`File`).
+- **Quy tắc backend khi `isEncrypted = true`:**
+  - Nới độ dài `content` tối đa lên **24.000** ký tự; không cắt chuỗi `lastMessage.preview`; push FCM hiển thị nội dung an toàn cố định `"🔒 Tin nhắn được mã hóa đầu cuối"`.
+  - Bỏ qua lọc từ khóa/chống spam SQL, bỏ qua tìm kiếm toàn văn phía server và bỏ qua tin nhắn mã hóa khi chạy `/api/ai/summarize/{conversationId}`.
+- **SignalR (`/hub/chat`):** phát `ConversationKeyUpdated` (`{ conversationId, keyVersion, needsRotation }`) tới các thành viên khi công bố/xoay khóa hoặc khi thêm/xóa/rời nhóm.
+- **Mã lỗi mới:** `E2EE_KEY_NOT_FOUND` (404), `E2EE_KEY_VERSION_CONFLICT` (409), `E2EE_INVALID_ENVELOPE` (400).
+
 ---
 
 ## 9. Gọi trực tuyến (Giai đoạn 4)
@@ -1198,3 +1218,4 @@ Mọi endpoint trong nhóm này đều yêu cầu JWT (`Authenticated`). Khóa A
 | 2026-11-29 | **Mục 3.4 [NC] Hình ảnh & tệp:** hỗ trợ Video (≤ 250 MB) trên Bảng tin/Chat/Album, Tài liệu (≤ 100 MB) chỉ trong Chat, hạn mức 2 GB/người dùng; bổ sung `GET /api/media/me`, `GET /api/media/me/usage`, `DELETE /api/media/{id}`; lọc `?type=Image\|Video\|File` trên `/api/conversations/{id}/media`; bổ sung nhóm endpoint Album ảnh/video (`/api/albums`, `/api/users/{userId}/albums`) kèm migration `Social_AddAlbums` |
 | 2026-12-10 | **GĐ 7 — Đợt 3 (AI Assistant & Gemini API):** bổ sung mục 10B `/api/ai/*` (`quota`, `conversations`, `chat`, `writing-assist`, `summarize/{conversationId}`), 4 mã lỗi AI (`AI_PROVIDER_UNAVAILABLE`, `AI_DAILY_QUOTA_EXCEEDED`, `AI_CONVERSATION_NOT_FOUND`, `AI_NO_MESSAGES_TO_SUMMARIZE`) và migration `Ai_AddAiTables` (`ai_conversations`, `ai_messages`, `ai_usage_logs`) |
 | 2026-12-10 | **Mở rộng AI đọc tệp đính kèm:** bổ sung `POST /api/ai/chat/with-file` (multipart ≤ 10 MB, hỗ trợ Ảnh/PDF đa phương thức và trích văn bản DOCX/XLSX/TXT/CSV/JSON/mã nguồn), mã lỗi `AI_ATTACHMENT_UNSUPPORTED`, `AI_ATTACHMENT_TOO_LARGE` |
+| 2026-12-15 | **Mã hóa đầu cuối (E2EE) 1–1, nhóm & tệp đính kèm (mục 8.26):** bổ sung `/api/e2ee/*`, sự kiện SignalR `ConversationKeyUpdated`, cờ `isEncrypted` trong Messaging/Media DTOs, hỗ trợ blob `.cenc` ≤ 50 MB, mã lỗi `E2EE_KEY_NOT_FOUND`/`E2EE_KEY_VERSION_CONFLICT`/`E2EE_INVALID_ENVELOPE` và migration `20261215081138_Messaging_AddE2eeKeys` |

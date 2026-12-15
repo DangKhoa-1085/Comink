@@ -9,6 +9,7 @@ import type { AuthUser, LoginPayload, RegisterPayload } from '../api/types'
 import { ApiError } from '../lib/http'
 import { queryClient } from '../lib/queryClient'
 import { session } from '../lib/session'
+import { e2eeManager } from '../lib/e2eeManager'
 
 interface AuthState {
   /** Người dùng hiện tại; null nghĩa là chưa đăng nhập. */
@@ -111,6 +112,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       }
     }
     session.clear()
+    await e2eeManager.clearSession()
     // Hủy các truy vấn đang chạy và xóa cache TanStack Query của phiên vừa đăng xuất.
     await queryClient.cancelQueries()
     queryClient.clear()
@@ -121,6 +123,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     // Không gọi /api/auth/logout: tài khoản đã bị khóa thì mọi refresh token đã bị thu hồi
     // phía server (Giai đoạn 5). Chỉ cần xóa phiên cục bộ; route bảo vệ sẽ đưa về trang đăng nhập.
     session.clear()
+    void e2eeManager.clearSession()
     void queryClient.cancelQueries()
     queryClient.clear()
     set({ user: null, errorCode: null, fieldErrors: {} })

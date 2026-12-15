@@ -17,6 +17,7 @@ import type { CallDto } from '../api/calls'
 import type { NotificationItem } from '../api/notifications'
 import { formatCallMessage } from '../lib/callFormat'
 import {
+  CONVERSATION_KEY_UPDATED_EVENT,
   createChatConnection,
   FRIENDSHIP_CHANGED_EVENT,
   LOCKET_CREATED_EVENT,
@@ -33,6 +34,8 @@ import {
   TYPING_CHANGED_EVENT,
 } from '../lib/chatConnection'
 import { appendMessageToCache, replaceMessageInCache, syncMissedMessages } from '../lib/messageCache'
+import { e2eeManager } from '../lib/e2eeManager'
+import type { ConversationKeyUpdatedEvent } from '../api/e2ee'
 import { playMessageAlertSound } from '../lib/messageSound'
 import i18n from '../lib/i18n'
 import { useAuthStore } from '../stores/authStore'
@@ -150,9 +153,29 @@ export function useChatConnection(enabled: boolean): ChatConnectionState {
       return undefined
     }
 
-    const formatIncomingPreview = (message: ChatMessage): string => {
+    const formatIncomingPreview = async (message: ChatMessage): Promise<string> => {
       if (message.type === 'Call') {
         return formatCallMessage(message.content, i18n.t.bind(i18n))
+      }
+
+      if (message.isEncrypted && message.content) {
+        const decrypted = await e2eeManager.decryptMessage(
+          message.conversationId,
+          message.content,
+          true,
+        )
+        if (!decrypted.failed) {
+          if (decrypted.text.trim()) {
+            return decrypted.text.trim()
+          }
+          if (decrypted.attachments.length > 0) {
+            const rt = decrypted.attachments[0]?.resourceType
+            if (rt === 'Video') return i18n.t('chat.alert_video')
+            if (rt === 'File') return i18n.t('chat.alert_file')
+            return i18n.t('chat.alert_image')
+          }
+        }
+        return i18n.t('e2ee.encrypted_preview')
       }
 
       const trimmed = message.content?.trim()
@@ -231,7 +254,7 @@ export function useChatConnection(enabled: boolean): ChatConnectionState {
       const senderAvatarUrl = senderMember?.avatarUrl ?? summary?.peer?.avatarUrl ?? null
       const isGroup = (detail?.type ?? summary?.type) === 'Group'
       const groupTitle = isGroup ? (detail?.title ?? summary?.title ?? null) : null
-      const preview = formatIncomingPreview(message)
+      const preview = await formatIncomingPreview(message)
 
       if (soundEnabled) {
         playMessageAlertSound()
@@ -368,6 +391,14 @@ export function useChatConnection(enabled: boolean): ChatConnectionState {
     // --- NC Ưu tiên 2: danh sách ghim thay đổi (ghim/bỏ ghim/thu hồi tin đang ghim) ---
     connection.on(PINNED_MESSAGES_CHANGED_EVENT, (payload: PinnedMessages) => {
       queryClient.setQueryData(['pinned', payload.conversationId], payload)
+    })
+
+    // --- E2EE: thành viên thêm/rời/bị xóa hoặc vừa xoay khóa phòng ---
+    connection.on(CONVERSATION_KEY_UPDATED_EVENT, (payload: ConversationKeyUpdatedEvent) => {
+      e2eeManager.invalidateConversation(payload.conversationId)
+      void queryClient.invalidateQueries({
+        queryKey: ['e2ee', 'conversation-keys', payload.conversationId],
+      })
     })
 
     // --- Comink Locket: ảnh mới, cảm xúc hoặc xóa sớm ---

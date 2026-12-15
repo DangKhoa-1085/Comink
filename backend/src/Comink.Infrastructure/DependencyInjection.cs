@@ -244,6 +244,7 @@ public static class DependencyInjection
         services.AddScoped<IConversationService, Messaging.ConversationService>();
         services.AddScoped<IMessageService, Messaging.MessageService>();
         services.AddScoped<IPinnedMessageService, Messaging.PinnedMessageService>();
+        services.AddScoped<IE2eeService, Messaging.E2eeService>();
 
         // --- Cuộc gọi (Giai đoạn 4) ---
         services.Configure<Calls.LiveKitOptions>(configuration.GetSection(Calls.LiveKitOptions.SectionName));

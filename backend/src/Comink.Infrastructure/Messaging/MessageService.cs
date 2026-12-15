@@ -90,12 +90,14 @@ public class MessageService : IMessageService
             return OperationResult<MessageSendResult>.Failure(ErrorCodes.MessageTooManyAttachments);
         }
 
-        if (!MessageRules.IsContentLengthValid(request.Content))
+        if (!MessageRules.IsContentLengthValid(request.Content, request.IsEncrypted))
         {
             return OperationResult<MessageSendResult>.Failure(ErrorCodes.ValidationFailed);
         }
 
-        if (!string.IsNullOrWhiteSpace(request.Content) && _spamProtection is not null &&
+        if (!request.IsEncrypted &&
+            !string.IsNullOrWhiteSpace(request.Content) &&
+            _spamProtection is not null &&
             await _spamProtection.IsDuplicateSpamAsync(currentUserId, "msg", request.Content, cancellationToken))
         {
             return OperationResult<MessageSendResult>.Failure(ErrorCodes.SpamDetected);
@@ -155,6 +157,7 @@ public class MessageService : IMessageService
             SenderId = currentUserId,
             Type = MessageRules.ResolveType(attachmentTypes),
             Content = string.IsNullOrWhiteSpace(request.Content) ? null : request.Content.Trim(),
+            IsEncrypted = request.IsEncrypted,
             ClientMessageId = request.ClientMessageId,
             ReplyToMessageId = request.ReplyToMessageId,
             CreatedAt = now
@@ -237,7 +240,8 @@ public class MessageService : IMessageService
                 asset.MimeType,
                 asset.OriginalFilename,
                 asset.SizeBytes,
-                asset.DurationSeconds))
+                asset.DurationSeconds,
+                asset.IsEncrypted))
             .ToList();
 
         var dto = new MessageDto(
@@ -253,7 +257,8 @@ public class MessageService : IMessageService
             ForwardedFrom: null,
             message.EditedAt,
             message.DeletedAt,
-            Reactions: []);
+            Reactions: [],
+            IsEncrypted: message.IsEncrypted);
 
         // 6) Phát sự kiện thời gian thực tới từng thành viên của hội thoại.
         var memberUserIds = members.Select(m => m.UserId).ToList();
@@ -333,12 +338,13 @@ public class MessageService : IMessageService
             return OperationResult<MessageDto>.Failure(ErrorCodes.MessageContentRequired);
         }
 
-        if (!MessageRules.IsContentLengthValid(content))
+        if (!MessageRules.IsContentLengthValid(content, request.IsEncrypted))
         {
             return OperationResult<MessageDto>.Failure(ErrorCodes.ValidationFailed);
         }
 
         message.Content = content;
+        message.IsEncrypted = request.IsEncrypted;
         message.EditedAt = now;
         await _db.SaveChangesAsync(cancellationToken);
 
@@ -638,6 +644,7 @@ public class MessageService : IMessageService
             SenderId = currentUserId,
             Type = source.Type,
             Content = source.Content,
+            IsEncrypted = source.IsEncrypted,
             ClientMessageId = request.ClientMessageId,
             ForwardedFromMessageId = source.Id,
             CreatedAt = now
@@ -752,6 +759,7 @@ public class MessageService : IMessageService
                         where member.UserId == currentUserId
                               && member.LeftAt == null
                               && message.DeletedAt == null
+                              && !message.IsEncrypted
                               && (member.ClearedAt == null || message.CreatedAt > member.ClearedAt)
                         select message;
 
@@ -1094,6 +1102,7 @@ public class MessageService : IMessageService
                         a.Media.OriginalFilename,
                         a.Media.SizeBytes,
                         a.Media.DurationSeconds,
+                        a.Media.IsEncrypted
                     })
                     .ToList()
             })
@@ -1121,7 +1130,8 @@ public class MessageService : IMessageService
                     attachment.MimeType,
                     attachment.OriginalFilename,
                     attachment.SizeBytes,
-                    attachment.DurationSeconds));
+                    attachment.DurationSeconds,
+                    attachment.IsEncrypted));
             }
         }
 
@@ -1252,9 +1262,11 @@ public class MessageService : IMessageService
             "File" => "Tệp đính kèm",
             _ => "Ảnh"
         };
-        var preview = string.IsNullOrWhiteSpace(dto.Content)
-            ? (dto.Attachments.Count > 0 ? fallbackLabel : "Tin nhắn mới")
-            : dto.Content!;
+        var preview = dto.IsEncrypted
+            ? "🔒 Tin nhắn được mã hóa đầu cuối"
+            : string.IsNullOrWhiteSpace(dto.Content)
+                ? (dto.Attachments.Count > 0 ? fallbackLabel : "Tin nhắn mới")
+                : dto.Content!;
         var pushBody = $"{senderName}: {preview}";
         var pushData = new Dictionary<string, string>
         {

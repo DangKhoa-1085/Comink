@@ -31,6 +31,7 @@ export interface MessageAttachment {
   originalFilename?: string | null
   sizeBytes?: number
   durationSeconds?: number | null
+  isEncrypted?: boolean
 }
 
 /** Một phương tiện hoặc tài liệu đã gửi trong hội thoại. */
@@ -49,6 +50,7 @@ export interface ConversationMediaItem {
   originalFilename?: string | null
   sizeBytes?: number
   durationSeconds?: number | null
+  isEncrypted?: boolean
 }
 
 /** Ảnh chụp tin được phản hồi (NC Ưu tiên 2). */
@@ -59,6 +61,7 @@ export interface MessageQuote {
   contentPreview: string | null
   type: string
   isDeleted: boolean
+  isEncrypted?: boolean
 }
 
 /** Nguồn của tin chuyển tiếp (NC Ưu tiên 2). */
@@ -91,6 +94,7 @@ export interface ChatMessage {
   /** Khác null = tin đã bị thu hồi, mọi trường nội dung đã rỗng. */
   deletedAt: string | null
   reactions: ChatReaction[]
+  isEncrypted?: boolean
 }
 
 export interface ConversationLastMessage {
@@ -100,6 +104,7 @@ export interface ConversationLastMessage {
   type: string
   createdAt: string
   isDeleted: boolean
+  isEncrypted?: boolean
 }
 
 /** Thẻ phân loại hộp thoại riêng của người dùng. */
@@ -214,6 +219,7 @@ export interface SendMessagePayload {
   mediaIds?: string[]
   /** Tin được phản hồi (NC Ưu tiên 2). */
   replyToMessageId?: string | null
+  isEncrypted?: boolean
 }
 
 /** Sự kiện real-time của phần nhắn tin nâng cao (khớp `ChatEvents` ở backend). */
@@ -315,10 +321,15 @@ export const conversationsApi = {
   },
 
   /** Sửa nội dung tin của mình (trong 24 giờ) — NC Ưu tiên 2. */
-  async edit(conversationId: string, messageId: string, content: string): Promise<ChatMessage> {
+  async edit(
+    conversationId: string,
+    messageId: string,
+    content: string,
+    isEncrypted = false,
+  ): Promise<ChatMessage> {
     const { data } = await http.patch<ChatMessage>(
       `/api/conversations/${conversationId}/messages/${messageId}`,
-      { content },
+      { content, isEncrypted },
     )
     return data
   },

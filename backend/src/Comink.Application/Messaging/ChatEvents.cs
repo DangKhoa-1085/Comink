@@ -28,6 +28,11 @@ public static class ChatEvents
     /// </summary>
     public const string PinnedMessagesChanged = "PinnedMessagesChanged";
 
+    /// <summary>
+    /// Server → client: khóa phòng E2EE của hội thoại vừa thay đổi hoặc cần xoay (thành viên thêm/rời/bị xóa).
+    /// </summary>
+    public const string ConversationKeyUpdated = "ConversationKeyUpdated";
+
     /// <summary>Group theo hội thoại: <c>conversation:{id}</c>.</summary>
     public static string ConversationGroup(Guid conversationId) => $"conversation:{conversationId}";
 

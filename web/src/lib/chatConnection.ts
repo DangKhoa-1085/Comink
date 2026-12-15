@@ -25,6 +25,8 @@ export const MESSAGES_READ_EVENT = 'MessagesRead'
 export const MESSAGE_UPDATED_EVENT = 'MessageUpdated'
 /** Danh sách ghim của hội thoại vừa thay đổi (NC Ưu tiên 2). */
 export const PINNED_MESSAGES_CHANGED_EVENT = 'PinnedMessagesChanged'
+/** Khóa phòng E2EE của hội thoại thay đổi hoặc cần xoay. */
+export const CONVERSATION_KEY_UPDATED_EVENT = 'ConversationKeyUpdated'
 /** Sự kiện Comink Locket: có ảnh mới, cập nhật cảm xúc hoặc bị xóa sớm. */
 export const LOCKET_CREATED_EVENT = 'LocketCreated'
 export const LOCKET_UPDATED_EVENT = 'LocketUpdated'

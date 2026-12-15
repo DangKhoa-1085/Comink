@@ -330,6 +330,7 @@ public class AiService : IAiService
             .Include(m => m.Sender).ThenInclude(s => s.Profile)
             .Where(m => m.ConversationId == conversationId &&
                         m.DeletedAt == null &&
+                        !m.IsEncrypted &&
                         m.Type == MessageType.Text &&
                         !string.IsNullOrWhiteSpace(m.Content));
 

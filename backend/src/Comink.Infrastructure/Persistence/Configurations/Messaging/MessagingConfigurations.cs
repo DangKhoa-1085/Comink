@@ -116,7 +116,7 @@ public class MessageConfiguration : IEntityTypeConfiguration<Message>
         builder.ToTable("messages", t =>
         {
             t.HasCheckConstraint("ck_messages_type", "type IN ('Text', 'Image', 'Video', 'File', 'System', 'Call')");
-            t.HasCheckConstraint("ck_messages_content_length", "content IS NULL OR char_length(content) <= 4000");
+            t.HasCheckConstraint("ck_messages_content_length", "content IS NULL OR char_length(content) <= 24000");
         });
 
         builder.HasKey(m => m.Id);
@@ -129,6 +129,7 @@ public class MessageConfiguration : IEntityTypeConfiguration<Message>
             .HasDefaultValue(MessageType.Text);
 
         builder.Property(m => m.Content);
+        builder.Property(m => m.IsEncrypted).IsRequired().HasDefaultValue(false);
         builder.Property(m => m.ClientMessageId).IsRequired();
         builder.Property(m => m.CreatedAt).IsRequired();
 

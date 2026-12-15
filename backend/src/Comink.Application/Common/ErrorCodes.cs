@@ -111,6 +111,11 @@ public static class ErrorCodes
     /// <summary>Mã PIN mở hộp thoại ẩn không đúng.</summary>
     public const string HiddenChatPinInvalid = "HIDDEN_CHAT_PIN_INVALID";
 
+    // --- Mã hóa đầu cuối E2EE ---
+    public const string E2eeKeyNotFound = "E2EE_KEY_NOT_FOUND";
+    public const string E2eeKeyVersionConflict = "E2EE_KEY_VERSION_CONFLICT";
+    public const string E2eeInvalidEnvelope = "E2EE_INVALID_ENVELOPE";
+
     // --- Cuộc gọi (Giai đoạn 4) — docs/05_api_contract.md mục 9.7 ---
     public const string CallNotFound = "CALL_NOT_FOUND";
     public const string CallAlreadyActive = "CALL_ALREADY_ACTIVE";

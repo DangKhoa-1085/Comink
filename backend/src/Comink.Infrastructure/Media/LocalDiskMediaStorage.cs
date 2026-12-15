@@ -82,6 +82,7 @@ public class LocalDiskMediaStorage : IMediaStorage
                 "application/vnd.openxmlformats-officedocument.presentationml.presentation" => ".pptx",
                 "text/plain" => ".txt",
                 "application/zip" or "application/x-zip-compressed" => ".zip",
+                "application/x-comink-encrypted" => ".cenc",
                 _ => ".bin"
             };
         }
@@ -97,7 +98,8 @@ public class LocalDiskMediaStorage : IMediaStorage
         }
 
         var url = $"{_options.PublicBaseUrl.TrimEnd('/')}/{context.ToLowerInvariant()}/{publicId}{extension.ToLowerInvariant()}";
-        var thumbnailUrl = contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
+        var isEncryptedExtension = string.Equals(extension, ".cenc", StringComparison.OrdinalIgnoreCase);
+        var thumbnailUrl = !isEncryptedExtension && contentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)
             ? url
             : null;
 

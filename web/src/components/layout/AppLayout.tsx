@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useInfiniteQuery } from '@tanstack/react-query'
@@ -22,6 +22,7 @@ import { useIncomingRequestIds } from '../../hooks/useIncomingRequestIds'
 import { IncomingCallModal } from '../calls/IncomingCallModal'
 import { AiChatWidget } from '../ai/AiChatWidget'
 import { MessageAlertHost } from '../chat/MessageAlertHost'
+import { e2eeManager } from '../../lib/e2eeManager'
 import { ImageLightbox } from '../ui/ImageLightbox'
 import { MediaPreviewModal } from '../ui/MediaPreviewModal'
 import { cn } from '../../lib/utils'
@@ -125,6 +126,10 @@ function AuthenticatedShell({
   const isFeedActive = location.pathname === '/' || location.pathname === '/feed'
   const [dismissVerifyBanner, setDismissVerifyBanner] = useState(false)
   const [resendingVerify, setResendingVerify] = useState(false)
+
+  useEffect(() => {
+    void e2eeManager.initForUser(user.id)
+  }, [user.id])
 
   const handleResendVerify = async () => {
     setResendingVerify(true)

@@ -351,4 +351,13 @@ public interface IChatNotifier
         IReadOnlyList<Guid> memberUserIds,
         PinnedMessagesDto pinned,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Phát <c>ConversationKeyUpdated</c> tới từng thành viên active khi có khóa phòng E2EE mới hoặc cần xoay khóa.
+    /// </summary>
+    Task ConversationKeyUpdatedAsync(
+        Guid conversationId,
+        IReadOnlyList<Guid> memberUserIds,
+        ConversationKeyUpdatedDto payload,
+        CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

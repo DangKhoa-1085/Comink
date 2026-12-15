@@ -7,6 +7,9 @@ public static class MessageRules
     /// <summary>Độ dài tối đa của nội dung — khớp CHECK constraint `char_length(content) <= 4000`.</summary>
     public const int MaxContentLength = 4000;
 
+    /// <summary>Độ dài tối đa của phong bì JSON mã hóa đầu cuối (AES-GCM base64 + danh sách metadata tệp).</summary>
+    public const int MaxEncryptedContentLength = 24_000;
+
     /// <summary>Số tệp đính kèm tối đa trong một tin.</summary>
     public const int MaxAttachments = 10;
 
@@ -16,7 +19,12 @@ public static class MessageRules
 
     /// <summary>Nội dung (nếu có) không được vượt quá <see cref="MaxContentLength"/>.</summary>
     public static bool IsContentLengthValid(string? content) =>
-        string.IsNullOrEmpty(content) || content.Length <= MaxContentLength;
+        IsContentLengthValid(content, isEncrypted: false);
+
+    /// <summary>Kiểm tra độ dài nội dung theo chế độ thường hoặc mã hóa đầu cuối.</summary>
+    public static bool IsContentLengthValid(string? content, bool isEncrypted) =>
+        string.IsNullOrEmpty(content) ||
+        content.Length <= (isEncrypted ? MaxEncryptedContentLength : MaxContentLength);
 
     /// <summary>Loại tin suy ra từ tệp đính kèm (CB chỉ có Text và Image; video/tệp là [NC]).</summary>
     public static Enums.MessageType ResolveType(int attachmentCount) =>

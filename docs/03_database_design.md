@@ -575,7 +575,8 @@ Khi chặn, backend xóa `friendships` và `follows` giữa hai người trong c
 | `conversation_id` | uuid | NN, FK→conversations `CASCADE` |
 | `sender_id` | uuid | NN, FK→users `RESTRICT` |
 | `type` | varchar(16) | NN (`Text`, `Image`, `Video`, `File`, `System`, `Call`) |
-| `content` | text | `CHECK (char_length(content) <= 4000)`. Rỗng với tin chỉ có tệp; **bị xóa (set null) khi thu hồi** |
+| `content` | text | `CHECK (char_length(content) <= 4000)` với bản rõ và `<= 24000` khi `is_encrypted = true` (`ck_messages_content_length`). Rỗng với tin chỉ có tệp; **bị xóa (set null) khi thu hồi** |
+| `is_encrypted` | bool | NN, mặc định `false`. Có từ `Messaging_AddE2eeKeys`; `true` = nội dung là phong bì JSON E2EE (AES-256-GCM) |
 | `client_message_id` | uuid | NN. Client sinh, chống gửi trùng. **UQ (`sender_id`, `client_message_id`)** |
 | `reply_to_message_id` | uuid | FK→messages `SET NULL`. Có từ **M7**; xoá tin đích chỉ mất trích dẫn, tin trả lời vẫn giữ |
 | `forwarded_from_message_id` | uuid | FK→messages `SET NULL`. Có từ **M7**; tin chuyển tiếp giữ liên kết tới tin gốc |
@@ -621,6 +622,35 @@ Tệp đính kèm nằm ở `message_attachments`. Tin hệ thống (`System`) d
 | `pinned_at` | timestamptz | NN |
 
 Giới hạn số tin ghim mỗi hội thoại (**tối đa 10**, đã chốt) kiểm tra ở tầng ứng dụng.
+
+#### `user_e2ee_keys` *(có từ migration `Messaging_AddE2eeKeys`)*
+
+| Cột | Kiểu | Ghi chú |
+|---|---|---|
+| `user_id` | uuid | PK, FK→users `CASCADE` |
+| `public_key_jwk` | varchar(2048) | NN. Khóa công khai ECDH P-256 dạng JWK |
+| `encrypted_private_key` | varchar(8192) | NN. Bản sao lưu khóa riêng tư mã hóa AES-256-GCM từ mã PIN |
+| `key_salt` | varchar(64) | NN. Salt Base64 dùng cho PBKDF2-SHA256 |
+| `key_iv` | varchar(64) | NN. IV Base64 (12 bytes) của `encrypted_private_key` |
+| `kdf_iterations` | int | NN, `CHECK (kdf_iterations >= 100000)` (`ck_user_e2ee_keys_kdf_iterations`) |
+| `key_fingerprint` | varchar(64) | NN. Vân tay SHA-256 của khóa công khai (hiển thị xác minh trực tiếp) |
+| `created_at`, `updated_at` | timestamptz | NN |
+
+#### `conversation_e2ee_keys` *(có từ migration `Messaging_AddE2eeKeys`)*
+
+| Cột | Kiểu | Ghi chú |
+|---|---|---|
+| `id` | uuid | PK (UUIDv7) |
+| `conversation_id` | uuid | NN, FK→conversations `CASCADE` |
+| `key_version` | int | NN, `CHECK (key_version >= 1)` (`ck_conversation_e2ee_keys_version`) |
+| `user_id` | uuid | NN, FK→users `CASCADE`. Thành viên nhận phong bì khóa |
+| `wrapped_key` | varchar(1024) | NN. Khóa phòng AES-256 bọc riêng cho `user_id` (ECDH + HKDF-SHA256) |
+| `wrap_iv` | varchar(64) | NN. IV Base64 dùng khi bọc khóa |
+| `sender_public_key_jwk` | varchar(2048) | NN. Khóa công khai của người bọc để người nhận suy dẫn khóa giải bọc |
+| `created_by` | uuid | NN, FK→users `RESTRICT`. Người tạo/phân phối phiên bản khóa |
+| `created_at` | timestamptz | NN |
+
+**UQ (`conversation_id`, `key_version`, `user_id`)** và chỉ mục `(conversation_id, user_id)` để mỗi thành viên giữ tối đa một phong bì cho mỗi `key_version`.
 
 ### 3.4. Module Cuộc gọi
 
@@ -671,6 +701,7 @@ Lịch sử cuộc gọi của một người = truy vấn `call_participants` t
 | `width`, `height` | int | Ảnh/video |
 | `duration_seconds` | numeric(10,2) | Video/âm thanh |
 | `context` | varchar(16) | NN (`Post`, `Message`, `Avatar`, `Cover`, `Album`, `Locket`). Nơi tệp được tải lên cho |
+| `is_encrypted` | bool | NN, mặc định `false`. Có từ `Messaging_AddE2eeKeys`; `true` = tệp nhị phân `.cenc` đã mã hóa E2EE |
 | `created_at` | timestamptz | NN |
 | `deleted_at` | timestamptz | Xóa mềm; job nền xóa tệp thật trên cloud rồi mới xóa dòng |
 
@@ -1000,6 +1031,7 @@ Chỉ tạo bảng khi cần, mỗi nhóm một migration riêng:
 | M6 | `conversation_members.last_read_message_id` (FK→`messages` `SET NULL`) + `last_read_at` + chỉ mục FK (migration `Messaging_AddReadMarkers`, GĐ 7 — Ưu tiên 1) | Nhắn tin **nâng cao**: đã gửi/đã đọc |
 | M7 | `messages.reply_to_message_id`, `forwarded_from_message_id` (FK→`messages` `SET NULL`), `edited_at`, `deleted_at`; `message_reactions`; `pinned_messages`; `conversation_members.muted_until`; chỉ mục GIN trigram cho tìm kiếm tin (migration `Messaging_AddMessageFeatures`, GĐ 7 — Ưu tiên 2) | Nhắn tin **nâng cao**: phản hồi/sửa/thu hồi/cảm xúc/ghim/chuyển tiếp/tìm kiếm/tắt thông báo |
 | N-x | Từng nhóm **nâng cao** khi làm tới: hashtags/saved_posts, reactions/pins/reply/forward/edit/search, `blocks` (`Social_AddBlocks`), albums (`Social_AddAlbums`), tùy chọn hộp thoại chat (`Messaging_AddConversationPreferences`), `daily_stats`, `banned_keywords`, cài đặt riêng tư và mute | Chỉ sau khi mức cơ bản của nhóm đó xong |
+| `Messaging_AddE2eeKeys` | `user_e2ee_keys`, `conversation_e2ee_keys`, cột `is_encrypted` trên `messages` và `media_assets`, nới `ck_messages_content_length` lên 24.000 cho `is_encrypted = true` | Mã hóa đầu cuối (E2EE) 1–1, nhóm và tệp đính kèm *(migration `20261215081138_Messaging_AddE2eeKeys`)* |
 | Cuối (`Ai_AddAiTables`) | `ai_conversations`, `ai_messages`, `ai_usage_logs` | Sau khi các chức năng chính ổn định *(Đã tạo migration `20261210063121_Ai_AddAiTables` — GĐ 7 Đợt 3)* |
 
 ### 6.4. Môi trường và triển khai
