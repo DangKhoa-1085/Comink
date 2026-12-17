@@ -119,15 +119,14 @@ public class CallRecordingConfiguration : IEntityTypeConfiguration<CallRecording
         builder.HasKey(r => r.Id);
         builder.Property(r => r.Id).ValueGeneratedNever();
 
-        builder.Property(r => r.EgressId).HasMaxLength(120).IsRequired();
+        builder.Property(r => r.EgressId).HasMaxLength(128).IsRequired();
         builder.Property(r => r.Status)
             .HasConversion<string>()
             .HasMaxLength(16)
             .IsRequired()
             .HasDefaultValue(CallRecordingStatus.Recording);
-        builder.Property(r => r.StoragePath).HasMaxLength(500).IsRequired();
-        builder.Property(r => r.FileUrl).HasMaxLength(1000);
-        builder.Property(r => r.Format).HasMaxLength(16).IsRequired().HasDefaultValue("mp4");
+        builder.Property(r => r.StoragePath).HasMaxLength(512).IsRequired();
+        builder.Property(r => r.AudioUrl).HasMaxLength(2048);
         builder.Property(r => r.ErrorMessage).HasMaxLength(500);
         builder.Property(r => r.StartedAt).IsRequired();
 
@@ -138,7 +137,7 @@ public class CallRecordingConfiguration : IEntityTypeConfiguration<CallRecording
 
         builder.HasOne(r => r.Starter)
             .WithMany()
-            .HasForeignKey(r => r.StartedBy)
+            .HasForeignKey(r => r.StartedByUserId)
             .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(r => r.EgressId).IsUnique();
