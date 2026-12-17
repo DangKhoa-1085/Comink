@@ -420,11 +420,10 @@ public class CallService : ICallService
         {
             Id = recordingId,
             CallId = call.Id,
-            StartedBy = currentUserId,
+            StartedByUserId = currentUserId,
             EgressId = startResult.EgressId,
             StoragePath = startResult.StoragePath,
             Status = CallRecordingStatus.Recording,
-            Format = "mp4",
             StartedAt = DateTimeOffset.UtcNow
         };
         _db.CallRecordings.Add(recording);
@@ -1063,12 +1062,12 @@ public class CallService : ICallService
             var err = hasError ? providerEvent.RecordingError!.Trim() : "Missing recording file URL";
             recording.ErrorMessage = err.Length > 500 ? err[..500] : err;
             recording.Status = CallRecordingStatus.Failed;
-            recording.FileUrl = null;
+            recording.AudioUrl = null;
         }
         else
         {
             recording.ErrorMessage = null;
-            recording.FileUrl = fileUrl;
+            recording.AudioUrl = fileUrl;
             recording.Status = CallRecordingStatus.Completed;
         }
 
@@ -1096,11 +1095,11 @@ public class CallService : ICallService
         return new CallRecordingDto(
             r.Id,
             r.CallId,
-            r.StartedBy,
+            r.StartedByUserId,
             starterName,
             r.Status.ToString(),
-            r.FileUrl,
-            r.Format,
+            r.AudioUrl,
+            "mp4",
             r.DurationSeconds,
             r.SizeBytes,
             r.StartedAt,

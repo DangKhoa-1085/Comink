@@ -762,6 +762,11 @@ namespace Comink.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AudioUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)")
+                        .HasColumnName("audio_url");
+
                     b.Property<Guid>("CallId")
                         .HasColumnType("uuid")
                         .HasColumnName("call_id");
@@ -772,8 +777,8 @@ namespace Comink.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("EgressId")
                         .IsRequired()
-                        .HasMaxLength(120)
-                        .HasColumnType("character varying(120)")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
                         .HasColumnName("egress_id");
 
                     b.Property<DateTimeOffset?>("EndedAt")
@@ -785,19 +790,6 @@ namespace Comink.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("error_message");
 
-                    b.Property<string>("FileUrl")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)")
-                        .HasColumnName("file_url");
-
-                    b.Property<string>("Format")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)")
-                        .HasDefaultValue("mp4")
-                        .HasColumnName("format");
-
                     b.Property<long?>("SizeBytes")
                         .HasColumnType("bigint")
                         .HasColumnName("size_bytes");
@@ -806,9 +798,9 @@ namespace Comink.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
 
-                    b.Property<Guid>("StartedBy")
+                    b.Property<Guid>("StartedByUserId")
                         .HasColumnType("uuid")
-                        .HasColumnName("started_by");
+                        .HasColumnName("started_by_user_id");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -820,8 +812,8 @@ namespace Comink.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("StoragePath")
                         .IsRequired()
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
                         .HasColumnName("storage_path");
 
                     b.HasKey("Id")
@@ -831,8 +823,8 @@ namespace Comink.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_call_recordings_egress_id");
 
-                    b.HasIndex("StartedBy")
-                        .HasDatabaseName("ix_call_recordings_started_by");
+                    b.HasIndex("StartedByUserId")
+                        .HasDatabaseName("ix_call_recordings_started_by_user_id");
 
                     b.HasIndex("CallId", "StartedAt")
                         .IsDescending(false, true)
@@ -2493,10 +2485,10 @@ namespace Comink.Infrastructure.Persistence.Migrations
 
                     b.HasOne("Comink.Infrastructure.Identity.ApplicationUser", "Starter")
                         .WithMany()
-                        .HasForeignKey("StartedBy")
+                        .HasForeignKey("StartedByUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
-                        .HasConstraintName("fk_call_recordings_asp_net_users_started_by");
+                        .HasConstraintName("fk_call_recordings_asp_net_users_started_by_user_id");
 
                     b.Navigation("Call");
 

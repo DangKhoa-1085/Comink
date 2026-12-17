@@ -14,7 +14,7 @@ public class CallRecording
     public Guid CallId { get; set; }
     public Call Call { get; set; } = null!;
 
-    public Guid StartedBy { get; set; }
+    public Guid StartedByUserId { get; set; }
     public ApplicationUser Starter { get; set; } = null!;
 
     /// <summary>Mã phiên Egress do LiveKit cấp khi bắt đầu ghi âm (duy nhất).</summary>
@@ -26,9 +26,7 @@ public class CallRecording
     public string StoragePath { get; set; } = string.Empty;
 
     /// <summary>URL công khai để phát/tải tệp sau khi LiveKit Egress hoàn tất.</summary>
-    public string? FileUrl { get; set; }
-
-    public string Format { get; set; } = "mp4";
+    public string? AudioUrl { get; set; }
 
     public int? DurationSeconds { get; set; }
 
