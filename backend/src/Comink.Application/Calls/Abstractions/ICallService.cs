@@ -10,14 +10,20 @@ public enum CallProviderEventType
     RoomStarted = 0,
     RoomFinished = 1,
     ParticipantJoined = 2,
-    ParticipantLeft = 3
+    ParticipantLeft = 3,
+    RecordingEnded = 4
 }
 
 /// <summary>Sự kiện nhà cung cấp gọi đã chuẩn hoá (từ webhook).</summary>
 public record CallProviderEvent(
     CallProviderEventType Type,
     string RoomName,
-    string? ParticipantIdentity = null);
+    string? ParticipantIdentity = null,
+    string? EgressId = null,
+    string? RecordingLocation = null,
+    long? RecordingDurationNs = null,
+    long? RecordingSizeBytes = null,
+    string? RecordingError = null);
 
 /// <summary>Nghiệp vụ cuộc gọi.</summary>
 public interface ICallService
@@ -48,6 +54,24 @@ public interface ICallService
 
     /// <summary>Kết thúc cuộc gọi (ghi thời lượng, tin nhắn loại Call, phát sự kiện).</summary>
     Task<OperationResult<CallDto>> EndAsync(
+        Guid currentUserId,
+        Guid callId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Bắt đầu ghi âm hai chiều cuộc gọi đang diễn ra.</summary>
+    Task<OperationResult<CallRecordingDto>> StartRecordingAsync(
+        Guid currentUserId,
+        Guid callId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Dừng phiên ghi âm đang chạy của cuộc gọi.</summary>
+    Task<OperationResult<CallRecordingDto>> StopRecordingAsync(
+        Guid currentUserId,
+        Guid callId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Lấy danh sách bản ghi âm của cuộc gọi (chỉ thành viên cuộc gọi).</summary>
+    Task<OperationResult<IReadOnlyList<CallRecordingDto>>> GetRecordingsAsync(
         Guid currentUserId,
         Guid callId,
         CancellationToken cancellationToken = default);

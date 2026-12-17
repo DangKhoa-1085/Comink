@@ -24,6 +24,7 @@ public class CallServiceTests : IntegrationTestBase
     /// <summary>Nhà cung cấp gọi giả — không gọi LiveKit thật trong test.</summary>
     private sealed class FakeCallProvider : ICallProvider
     {
+        public bool IsRecordingConfigured => false;
         public List<string> CreatedRooms { get; } = [];
         public List<string> EndedRooms { get; } = [];
 
@@ -45,6 +46,15 @@ public class CallServiceTests : IntegrationTestBase
             EndedRooms.Add(roomName);
             return Task.CompletedTask;
         }
+
+        public Task<CallRecordingStartResult> StartAudioRecordingAsync(
+            string roomName,
+            string filePath,
+            CancellationToken cancellationToken = default) =>
+            Task.FromResult(new CallRecordingStartResult($"egress-{roomName}", filePath));
+
+        public Task StopRecordingAsync(string egressId, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
     }
 
     private sealed class RecordingCallNotifier : ICallNotifier

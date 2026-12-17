@@ -176,6 +176,35 @@ public class DeploymentConfigUnitTests
     }
 
     [Fact]
+    public void LiveKitRecordingOptions_KiemTraCauHinhVaBuildPublicUrl()
+    {
+        var unconfigured = new LiveKitRecordingOptions();
+        Assert.False(unconfigured.IsConfigured);
+
+        var supabase = new LiveKitRecordingOptions
+        {
+            Bucket = "comink-recordings",
+            Region = "ap-southeast-1",
+            Endpoint = "https://abc.supabase.co/storage/v1/s3",
+            AccessKey = "key",
+            Secret = "secret",
+            PublicBaseUrl = "https://abc.supabase.co/storage/v1/object/public/comink-recordings/"
+        };
+        Assert.True(supabase.IsConfigured);
+
+        var callId = Guid.Parse("01900000-0000-7000-8000-000000000001");
+        var recId = Guid.Parse("01900000-0000-7000-8000-000000000002");
+        var path = supabase.BuildStoragePath(callId, recId);
+        Assert.Equal($"recordings/{callId}/{recId}.mp4", path);
+        Assert.Equal(
+            $"https://abc.supabase.co/storage/v1/object/public/comink-recordings/recordings/{callId}/{recId}.mp4",
+            supabase.BuildPublicUrl(path, "https://fallback.invalid/file.mp4"));
+
+        supabase.PublicBaseUrl = string.Empty;
+        Assert.Equal("https://fallback.invalid/file.mp4", supabase.BuildPublicUrl(path, "https://fallback.invalid/file.mp4"));
+    }
+
+    [Fact]
     public void LiveKitOptions_TuDongLayBienChuanLiveKitCloudKhiThieuSectionLiveKit()
     {
         var configuration = new ConfigurationBuilder()

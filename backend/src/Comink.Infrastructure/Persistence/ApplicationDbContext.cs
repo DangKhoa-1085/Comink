@@ -57,6 +57,7 @@ public class ApplicationDbContext : IdentityDbContext<
     // --- Cuộc gọi (Giai đoạn 4) ---
     public DbSet<Call> Calls => Set<Call>();
     public DbSet<CallParticipant> CallParticipants => Set<CallParticipant>();
+    public DbSet<CallRecording> CallRecordings => Set<CallRecording>();
 
     // --- Thông báo / push (Giai đoạn 6) ---
     public DbSet<UserDevice> UserDevices => Set<UserDevice>();

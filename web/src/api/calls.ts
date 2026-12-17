@@ -11,6 +11,21 @@ export interface CallParticipant {
   invitedAt: string
 }
 
+export interface CallRecordingDto {
+  id: string
+  callId: string
+  startedBy: string
+  startedByDisplayName: string
+  status: 'Recording' | 'Processing' | 'Completed' | 'Failed' | string
+  fileUrl: string | null
+  format: string
+  durationSeconds: number | null
+  sizeBytes: number | null
+  startedAt: string
+  endedAt: string | null
+  errorMessage: string | null
+}
+
 export interface CallDto {
   id: string
   conversationId: string
@@ -24,6 +39,8 @@ export interface CallDto {
   durationSeconds: number | null
   endReason: string | null
   participants: CallParticipant[]
+  activeRecording?: CallRecordingDto | null
+  recordingCount?: number
 }
 
 export interface CallToken {
@@ -60,6 +77,7 @@ export interface CallSummary {
   initiatorDisplayName: string
   answeredAt: string | null
   endedAt: string | null
+  recordingCount?: number
 }
 
 export interface StartCallPayload {
@@ -108,6 +126,21 @@ export const callsApi = {
     const { data } = await http.get<PagedResult<CallSummary>>('/api/calls', {
       params: { filter, ...(cursor ? { cursor } : {}) },
     })
+    return data
+  },
+
+  async startRecording(callId: string): Promise<CallRecordingDto> {
+    const { data } = await http.post<CallRecordingDto>(`/api/calls/${callId}/recording/start`)
+    return data
+  },
+
+  async stopRecording(callId: string): Promise<CallRecordingDto> {
+    const { data } = await http.post<CallRecordingDto>(`/api/calls/${callId}/recording/stop`)
+    return data
+  },
+
+  async recordings(callId: string): Promise<CallRecordingDto[]> {
+    const { data } = await http.get<CallRecordingDto[]>(`/api/calls/${callId}/recordings`)
     return data
   },
 }

@@ -54,6 +54,23 @@ public static class CallEndpoints
             .Produces<CallDto>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        calls.MapPost("/{id:guid}/recording/start", StartRecordingAsync)
+            .WithName("StartCallRecording")
+            .Produces<CallRecordingDto>()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        calls.MapPost("/{id:guid}/recording/stop", StopRecordingAsync)
+            .WithName("StopCallRecording")
+            .Produces<CallRecordingDto>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        calls.MapGet("/{id:guid}/recordings", GetRecordingsAsync)
+            .WithName("GetCallRecordings")
+            .Produces<IReadOnlyList<CallRecordingDto>>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         return app;
     }
 
@@ -181,5 +198,53 @@ public static class CallEndpoints
 
         var result = await callService.EndAsync(userId.Value, id, cancellationToken);
         return ApiResults.FromResult(result, call => Results.Ok(call));
+    }
+
+    private static async Task<IResult> StartRecordingAsync(
+        Guid id,
+        ICallService callService,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUser.GetUserId(httpContext.User);
+        if (userId is null)
+        {
+            return ApiResults.Problem(ErrorCodes.Unauthorized);
+        }
+
+        var result = await callService.StartRecordingAsync(userId.Value, id, cancellationToken);
+        return ApiResults.FromResult(result, rec => Results.Ok(rec));
+    }
+
+    private static async Task<IResult> StopRecordingAsync(
+        Guid id,
+        ICallService callService,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUser.GetUserId(httpContext.User);
+        if (userId is null)
+        {
+            return ApiResults.Problem(ErrorCodes.Unauthorized);
+        }
+
+        var result = await callService.StopRecordingAsync(userId.Value, id, cancellationToken);
+        return ApiResults.FromResult(result, rec => Results.Ok(rec));
+    }
+
+    private static async Task<IResult> GetRecordingsAsync(
+        Guid id,
+        ICallService callService,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var userId = CurrentUser.GetUserId(httpContext.User);
+        if (userId is null)
+        {
+            return ApiResults.Problem(ErrorCodes.Unauthorized);
+        }
+
+        var result = await callService.GetRecordingsAsync(userId.Value, id, cancellationToken);
+        return ApiResults.FromResult(result, list => Results.Ok(list));
     }
 }

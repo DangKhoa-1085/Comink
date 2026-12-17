@@ -95,6 +95,7 @@ export interface ChatMessage {
   deletedAt: string | null
   reactions: ChatReaction[]
   isEncrypted?: boolean
+  callId?: string | null
 }
 
 export interface ConversationLastMessage {

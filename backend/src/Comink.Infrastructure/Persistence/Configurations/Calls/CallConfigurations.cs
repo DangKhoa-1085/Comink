@@ -98,3 +98,50 @@ public class CallParticipantConfiguration : IEntityTypeConfiguration<CallPartici
         builder.HasIndex(p => new { p.UserId, p.InvitedAt }).IsDescending(false, true);
     }
 }
+
+public class CallRecordingConfiguration : IEntityTypeConfiguration<CallRecording>
+{
+    public void Configure(EntityTypeBuilder<CallRecording> builder)
+    {
+        builder.ToTable("call_recordings", t =>
+        {
+            t.HasCheckConstraint(
+                "ck_call_recordings_status",
+                "status IN ('Recording', 'Processing', 'Completed', 'Failed')");
+            t.HasCheckConstraint(
+                "ck_call_recordings_duration",
+                "duration_seconds IS NULL OR duration_seconds >= 0");
+            t.HasCheckConstraint(
+                "ck_call_recordings_size",
+                "size_bytes IS NULL OR size_bytes >= 0");
+        });
+
+        builder.HasKey(r => r.Id);
+        builder.Property(r => r.Id).ValueGeneratedNever();
+
+        builder.Property(r => r.EgressId).HasMaxLength(120).IsRequired();
+        builder.Property(r => r.Status)
+            .HasConversion<string>()
+            .HasMaxLength(16)
+            .IsRequired()
+            .HasDefaultValue(CallRecordingStatus.Recording);
+        builder.Property(r => r.StoragePath).HasMaxLength(500).IsRequired();
+        builder.Property(r => r.FileUrl).HasMaxLength(1000);
+        builder.Property(r => r.Format).HasMaxLength(16).IsRequired().HasDefaultValue("mp4");
+        builder.Property(r => r.ErrorMessage).HasMaxLength(500);
+        builder.Property(r => r.StartedAt).IsRequired();
+
+        builder.HasOne(r => r.Call)
+            .WithMany(c => c.Recordings)
+            .HasForeignKey(r => r.CallId)
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.HasOne(r => r.Starter)
+            .WithMany()
+            .HasForeignKey(r => r.StartedBy)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(r => r.EgressId).IsUnique();
+        builder.HasIndex(r => new { r.CallId, r.StartedAt }).IsDescending(false, true);
+    }
+}

@@ -41,9 +41,12 @@ public class SecurityAndPrivacyTests : IntegrationTestBase
 
     private sealed class StubCallProvider : ICallProvider
     {
+        public bool IsRecordingConfigured => false;
         public Task<string> CreateRoomAsync(string roomName, CancellationToken ct = default) => Task.FromResult(roomName);
         public Task<string> GenerateAccessTokenAsync(string roomName, string userId, string displayName, bool canPublish = true, CancellationToken ct = default) => Task.FromResult("tok");
         public Task EndRoomAsync(string roomName, CancellationToken ct = default) => Task.CompletedTask;
+        public Task<CallRecordingStartResult> StartAudioRecordingAsync(string roomName, string filePath, CancellationToken ct = default) => Task.FromResult(new CallRecordingStartResult("egress-stub", filePath));
+        public Task StopRecordingAsync(string egressId, CancellationToken ct = default) => Task.CompletedTask;
     }
 
     private sealed class StubCallNotifier : ICallNotifier

@@ -39,4 +39,6 @@ public class Call
     public CallEndReason? EndReason { get; set; }
 
     public ICollection<CallParticipant> Participants { get; set; } = new List<CallParticipant>();
+
+    public ICollection<CallRecording> Recordings { get; set; } = new List<CallRecording>();
 }

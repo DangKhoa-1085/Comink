@@ -756,6 +756,98 @@ namespace Comink.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.CallRecording", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CallId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("call_id");
+
+                    b.Property<int?>("DurationSeconds")
+                        .HasColumnType("integer")
+                        .HasColumnName("duration_seconds");
+
+                    b.Property<string>("EgressId")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("egress_id");
+
+                    b.Property<DateTimeOffset?>("EndedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("ended_at");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("error_message");
+
+                    b.Property<string>("FileUrl")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("file_url");
+
+                    b.Property<string>("Format")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("mp4")
+                        .HasColumnName("format");
+
+                    b.Property<long?>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("started_at");
+
+                    b.Property<Guid>("StartedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("started_by");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Recording")
+                        .HasColumnName("status");
+
+                    b.Property<string>("StoragePath")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("storage_path");
+
+                    b.HasKey("Id")
+                        .HasName("pk_call_recordings");
+
+                    b.HasIndex("EgressId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_call_recordings_egress_id");
+
+                    b.HasIndex("StartedBy")
+                        .HasDatabaseName("ix_call_recordings_started_by");
+
+                    b.HasIndex("CallId", "StartedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("ix_call_recordings_call_id_started_at");
+
+                    b.ToTable("call_recordings", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_call_recordings_duration", "duration_seconds IS NULL OR duration_seconds >= 0");
+
+                            t.HasCheckConstraint("ck_call_recordings_size", "size_bytes IS NULL OR size_bytes >= 0");
+
+                            t.HasCheckConstraint("ck_call_recordings_status", "status IN ('Recording', 'Processing', 'Completed', 'Failed')");
+                        });
+                });
+
             modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.Comment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2390,6 +2482,27 @@ namespace Comink.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.CallRecording", b =>
+                {
+                    b.HasOne("Comink.Infrastructure.Persistence.Entities.Call", "Call")
+                        .WithMany("Recordings")
+                        .HasForeignKey("CallId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_call_recordings_calls_call_id");
+
+                    b.HasOne("Comink.Infrastructure.Identity.ApplicationUser", "Starter")
+                        .WithMany()
+                        .HasForeignKey("StartedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_call_recordings_asp_net_users_started_by");
+
+                    b.Navigation("Call");
+
+                    b.Navigation("Starter");
+                });
+
             modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.Comment", b =>
                 {
                     b.HasOne("Comink.Infrastructure.Identity.ApplicationUser", "Author")
@@ -2957,6 +3070,8 @@ namespace Comink.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.Call", b =>
                 {
                     b.Navigation("Participants");
+
+                    b.Navigation("Recordings");
                 });
 
             modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.Comment", b =>

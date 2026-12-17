@@ -1021,6 +1021,9 @@ Mọi trạng thái dưới đây lưu riêng trên từng thành viên (`conver
 | `POST` | `/api/calls/{id}/end` | `Completed`/`Cancelled`, `ended_at`, `duration_seconds`, gọi `EndRoomAsync`, ghi tin `Call`, phát `CallEnded` |
 | `GET` | `/api/calls/{id}` | `CallDto` (chỉ thành viên) |
 | `GET` | `/api/calls?filter=&cursor=&limit=` | `PagedList<CallSummaryDto>` — lịch sử của tôi, sắp `invited_at DESC`; `filter` = `all` (mặc định) hoặc `missed` (xem 9.8) |
+| `POST` | `/api/calls/{id}/recording/start` | Bắt đầu ghi âm hai chiều (audio-only MP4 qua LiveKit Egress), trả `CallRecordingDto` + đẩy `CallUpdated` |
+| `POST` | `/api/calls/{id}/recording/stop` | Dừng phiên ghi âm đang chạy (`Processing`), trả `CallRecordingDto` + đẩy `CallUpdated` |
+| `GET` | `/api/calls/{id}/recordings` | Danh sách `CallRecordingDto` của cuộc gọi (chỉ thành viên) |
 
 ### 9.5. Webhook LiveKit
 
@@ -1034,6 +1037,7 @@ Mọi trạng thái dưới đây lưu riêng trên từng thành viên (`conver
 | `room_started` | đặt `answered_at` nếu chưa có |
 | `participant_joined` / `participant_left` | cập nhật `call_participants.status`, `joined_at`/`left_at`; **chỉ người không phải người gọi** vào room mới đặt `answered_at`/`InProgress` (D1, 9.8) |
 | `room_finished` | đặt `ended_at` + `duration_seconds`, `EndRoomAsync` (chống room treo), phát `CallEnded` |
+| `egress_ended` | cập nhật `call_recordings` (`Completed`/`Failed`, `fileUrl`, `durationSeconds`, `sizeBytes`) từ `egressInfo`, phát `CallUpdated` |
 
 ### 9.6. SignalR (hub `/hub/chat`)
 
@@ -1053,6 +1057,10 @@ Mọi trạng thái dưới đây lưu riêng trên từng thành viên (`conver
 | `CALL_ALREADY_ACTIVE` | 409 | Hội thoại đang có cuộc gọi chưa kết thúc |
 | `CALL_ALREADY_ENDED` | 409 | Cuộc gọi đã kết thúc |
 | `CALL_NOT_RINGING` | 409 | Thao tác chỉ hợp lệ khi đang đổ chuông |
+| `CALL_NOT_IN_PROGRESS` | 409 | Chỉ ghi âm được khi cuộc gọi đang diễn ra |
+| `CALL_RECORDING_ALREADY_ACTIVE` | 409 | Cuộc gọi đã có phiên ghi âm đang chạy |
+| `CALL_RECORDING_NOT_FOUND` | 404 | Không tìm thấy phiên ghi âm đang hoạt động |
+| `CALL_RECORDING_UNAVAILABLE` | 503 | LiveKit Egress / S3-Supabase ghi âm chưa sẵn sàng |
 | `CALL_PROVIDER_UNAVAILABLE` | 503 | Không kết nối được LiveKit |
 
 ### 9.8. Lịch sử cuộc gọi và cuộc gọi nhỡ (NC GĐ 7 — Ưu tiên 3)

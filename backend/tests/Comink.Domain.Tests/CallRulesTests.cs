@@ -97,4 +97,23 @@ public class CallRulesTests
         Assert.False(CallRules.AreParticipantsValid(
             Enumerable.Range(0, CallRules.MaxParticipants + 1).Select(_ => Guid.CreateVersion7()).ToList()));
     }
+
+    [Fact]
+    public void CanRecord_OnlyAllowsInProgressCalls()
+    {
+        Assert.True(CallRules.CanRecord(CallStatus.InProgress));
+        Assert.False(CallRules.CanRecord(CallStatus.Ringing));
+        Assert.False(CallRules.CanRecord(CallStatus.Completed));
+        Assert.False(CallRules.CanRecord(CallStatus.Cancelled));
+    }
+
+    [Fact]
+    public void NanosecondsToSeconds_ConvertsAndRoundsProperly()
+    {
+        Assert.Null(CallRules.NanosecondsToSeconds(null));
+        Assert.Null(CallRules.NanosecondsToSeconds(0));
+        Assert.Null(CallRules.NanosecondsToSeconds(-100));
+        Assert.Equal(5, CallRules.NanosecondsToSeconds(4_600_000_000));
+        Assert.Equal(12, CallRules.NanosecondsToSeconds(12_400_000_000));
+    }
 }
