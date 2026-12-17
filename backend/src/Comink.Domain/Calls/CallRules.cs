@@ -28,6 +28,20 @@ public static class CallRules
     /// <summary>Chỉ cấp token khi cuộc gọi chưa kết thúc.</summary>
     public static bool CanRequestToken(CallStatus status) => !IsTerminal(status);
 
+    /// <summary>Chỉ cho phép bật ghi âm khi cuộc gọi đang diễn ra.</summary>
+    public static bool CanRecord(CallStatus status) => status == CallStatus.InProgress;
+
+    /// <summary>Quy đổi thời lượng nano-giây từ LiveKit Egress sang giây làm tròn.</summary>
+    public static int? NanosecondsToSeconds(long? nanoseconds)
+    {
+        if (nanoseconds is null || nanoseconds.Value <= 0)
+        {
+            return null;
+        }
+
+        return (int)Math.Round(nanoseconds.Value / 1_000_000_000.0, MidpointRounding.AwayFromZero);
+    }
+
     /// <summary>
     /// Thời lượng cuộc gọi tính từ lúc có người đầu tiên tham gia tới lúc kết thúc.
     /// Trả null khi chưa đủ mốc; không bao giờ trả số âm.

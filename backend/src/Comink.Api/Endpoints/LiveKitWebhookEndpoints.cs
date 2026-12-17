@@ -92,12 +92,64 @@ public static class LiveKitWebhookEndpoints
             "room_finished" => CallProviderEventType.RoomFinished,
             "participant_joined" => CallProviderEventType.ParticipantJoined,
             "participant_left" => CallProviderEventType.ParticipantLeft,
+            "egress_ended" => CallProviderEventType.RecordingEnded,
             _ => (CallProviderEventType?)null
         };
 
         if (type is null)
         {
             return null;
+        }
+
+        if (type == CallProviderEventType.RecordingEnded)
+        {
+            if (!root.TryGetProperty("egressInfo", out var egressInfo) &&
+                !root.TryGetProperty("egress_info", out egressInfo))
+            {
+                return null;
+            }
+
+            var egressId = ReadStringProp(egressInfo, "egressId", "egress_id");
+            if (string.IsNullOrWhiteSpace(egressId))
+            {
+                return null;
+            }
+
+            var egressRoom = ReadStringProp(egressInfo, "roomName", "room_name") ?? string.Empty;
+            var error = ReadStringProp(egressInfo, "error");
+            string? location = null;
+            long? durationNs = null;
+            long? sizeBytes = null;
+
+            JsonElement? fileEl = null;
+            if ((egressInfo.TryGetProperty("fileResults", out var fileResults) ||
+                 egressInfo.TryGetProperty("file_results", out fileResults)) &&
+                fileResults.ValueKind == JsonValueKind.Array &&
+                fileResults.GetArrayLength() > 0)
+            {
+                fileEl = fileResults[0];
+            }
+            else if (egressInfo.TryGetProperty("file", out var singleFile) &&
+                     singleFile.ValueKind == JsonValueKind.Object)
+            {
+                fileEl = singleFile;
+            }
+
+            if (fileEl is { } file)
+            {
+                location = ReadStringProp(file, "location", "filename");
+                durationNs = ReadLongProp(file, "duration");
+                sizeBytes = ReadLongProp(file, "size");
+            }
+
+            return new CallProviderEvent(
+                CallProviderEventType.RecordingEnded,
+                egressRoom,
+                EgressId: egressId,
+                RecordingLocation: location,
+                RecordingDurationNs: durationNs,
+                RecordingSizeBytes: sizeBytes,
+                RecordingError: string.IsNullOrWhiteSpace(error) ? null : error);
         }
 
         var roomName = root.TryGetProperty("room", out var room) &&
@@ -116,5 +168,41 @@ public static class LiveKitWebhookEndpoints
             : null;
 
         return new CallProviderEvent(type.Value, roomName, identity);
+    }
+
+    private static string? ReadStringProp(JsonElement element, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (element.TryGetProperty(name, out var prop) && prop.ValueKind == JsonValueKind.String)
+            {
+                return prop.GetString();
+            }
+        }
+
+        return null;
+    }
+
+    private static long? ReadLongProp(JsonElement element, params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (!element.TryGetProperty(name, out var prop))
+            {
+                continue;
+            }
+
+            if (prop.ValueKind == JsonValueKind.Number && prop.TryGetInt64(out var val))
+            {
+                return val;
+            }
+
+            if (prop.ValueKind == JsonValueKind.String && long.TryParse(prop.GetString(), out var parsed))
+            {
+                return parsed;
+            }
+        }
+
+        return null;
     }
 }

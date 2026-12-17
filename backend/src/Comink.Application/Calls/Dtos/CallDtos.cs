@@ -13,6 +13,21 @@ public record StartCallRequest(Guid ConversationId, string Type);
 /// <summary>Một người trong cuộc gọi.</summary>
 public record CallParticipantDto(Guid UserId, string DisplayName, string Status, DateTimeOffset InvitedAt);
 
+/// <summary>Một bản ghi âm của cuộc gọi.</summary>
+public record CallRecordingDto(
+    Guid Id,
+    Guid CallId,
+    Guid StartedBy,
+    string StartedByDisplayName,
+    string Status,
+    string? FileUrl,
+    string Format,
+    int? DurationSeconds,
+    long? SizeBytes,
+    DateTimeOffset StartedAt,
+    DateTimeOffset? EndedAt,
+    string? ErrorMessage);
+
 /// <summary>Thông tin một cuộc gọi.</summary>
 public record CallDto(
     Guid Id,
@@ -26,7 +41,9 @@ public record CallDto(
     DateTimeOffset? EndedAt,
     int? DurationSeconds,
     string? EndReason,
-    IReadOnlyList<CallParticipantDto> Participants);
+    IReadOnlyList<CallParticipantDto> Participants,
+    CallRecordingDto? ActiveRecording = null,
+    int RecordingCount = 0);
 
 /// <summary>Token ngắn hạn để client vào room LiveKit.</summary>
 public record CallTokenDto(string Url, string Token, string RoomName, DateTimeOffset ExpiresAt);
@@ -57,7 +74,8 @@ public record CallSummaryDto(
     CallPeerDto? Peer,
     string InitiatorDisplayName,
     DateTimeOffset? AnsweredAt,
-    DateTimeOffset? EndedAt);
+    DateTimeOffset? EndedAt,
+    int RecordingCount = 0);
 
 /// <summary>Dữ liệu phát kèm sự kiện kết thúc cuộc gọi.</summary>
 public record CallEndedDto(Guid CallId, string Status, string? EndReason, int? DurationSeconds);

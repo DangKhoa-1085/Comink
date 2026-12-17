@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   CornerUpRight,
+  Disc,
   Download,
   Eye,
   FileText,
@@ -21,6 +22,7 @@ import {
   SmilePlus,
   Video,
 } from 'lucide-react'
+import { callsApi, type CallRecordingDto } from '../../api/calls'
 import type { ChatMessage, MessageAttachment } from '../../api/conversations'
 import { useDecryptedMediaUrl, useDecryptedMessage } from '../../hooks/useE2eeDecryption'
 import type { EncryptedAttachmentMeta } from '../../lib/e2eeCrypto'
@@ -291,14 +293,19 @@ export function MessageBubble({
                   </div>
                 )}
                 {message.type === 'Call' ? (
-                  <p className="flex items-center gap-1.5 whitespace-pre-wrap break-words">
-                    {message.content?.startsWith('call:Video:') ? (
-                      <Video className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    ) : (
-                      <Phone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <div className="space-y-1.5">
+                    <p className="flex items-center gap-1.5 whitespace-pre-wrap break-words">
+                      {message.content?.startsWith('call:Video:') ? (
+                        <Video className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <Phone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>{formatCallMessage(message.content, t)}</span>
+                    </p>
+                    {message.callId && message.content?.endsWith(':Completed') && (
+                      <CallRecordingsPanel callId={message.callId} isMine={isMine} />
                     )}
-                    <span>{formatCallMessage(message.content, t)}</span>
-                  </p>
+                  </div>
                 ) : decrypted.encrypted && decrypted.decrypting ? (
                   <p className="flex items-center gap-1.5 text-xs italic opacity-75">
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -710,6 +717,109 @@ function MessageAttachmentItem({
           <Download className="h-4 w-4" />
         </button>
       </div>
+    </div>
+  )
+}
+
+function CallRecordingsPanel({ callId, isMine }: { callId: string; isMine: boolean }) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState(false)
+  const [items, setItems] = useState<CallRecordingDto[] | null>(null)
+
+  const handleToggle = async () => {
+    const next = !open
+    setOpen(next)
+    if (!next || items !== null || loading) {
+      return
+    }
+
+    setLoading(true)
+    setError(false)
+    try {
+      const list = await callsApi.recordings(callId)
+      setItems(list)
+    } catch {
+      setError(true)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <div className="pt-0.5">
+      <button
+        type="button"
+        onClick={() => void handleToggle()}
+        className={`inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold transition ${
+          isMine
+            ? 'bg-white/15 text-white hover:bg-white/25'
+            : 'border border-slate-200 bg-slate-100 text-slate-700 hover:bg-slate-200 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+        }`}
+      >
+        <Disc className="h-3.5 w-3.5" />
+        <span>{t('call.recordings_button')}</span>
+      </button>
+
+      {open && (
+        <div
+          className={`mt-2 space-y-2 rounded-xl p-2.5 text-xs ${
+            isMine
+              ? 'bg-white/15 text-white'
+              : 'border border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-200'
+          }`}
+        >
+          {loading ? (
+            <p className="flex items-center gap-1.5 opacity-80">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              {t('call.recordings_loading')}
+            </p>
+          ) : error ? (
+            <p className="opacity-85">{t('errors.INTERNAL_ERROR')}</p>
+          ) : !items || items.length === 0 ? (
+            <p className="opacity-80">{t('call.recordings_empty')}</p>
+          ) : (
+            items.map((rec) => (
+              <div key={rec.id} className="space-y-1.5 border-b border-current/10 pb-2 last:border-b-0 last:pb-0">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-medium">
+                    {t('call.recordings_started_by', {
+                      name: rec.startedByDisplayName || t('call.you'),
+                    })}
+                  </span>
+                  {rec.durationSeconds !== null && (
+                    <span className="shrink-0 opacity-80">{formatDuration(rec.durationSeconds)}</span>
+                  )}
+                </div>
+
+                {rec.status === 'Completed' && rec.fileUrl ? (
+                  <div className="space-y-1.5">
+                    <audio controls preload="none" src={rec.fileUrl} className="h-8 w-full max-w-[260px]" />
+                    <a
+                      href={rec.fileUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      download={`recording-${rec.id}.mp4`}
+                      className="inline-flex items-center gap-1 font-semibold underline underline-offset-2 opacity-90 hover:opacity-100"
+                    >
+                      <Download className="h-3 w-3" />
+                      {t('call.recordings_download')}
+                    </a>
+                  </div>
+                ) : rec.status === 'Failed' ? (
+                  <p className="opacity-80">{t('call.recordings_failed')}</p>
+                ) : (
+                  <p className="flex items-center gap-1.5 opacity-80">
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    {t('call.recording_processing')}
+                  </p>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
     </div>
   )
 }

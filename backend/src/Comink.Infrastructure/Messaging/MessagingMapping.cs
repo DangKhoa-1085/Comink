@@ -60,7 +60,8 @@ internal static class MessagingMapping
             message.EditedAt,
             message.DeletedAt,
             isDeleted ? [] : reactions,
-            message.IsEncrypted);
+            message.IsEncrypted,
+            message.CallId);
     }
 
     /// <summary>Ảnh chụp trích dẫn của một tin (dùng cho reply/forward).</summary>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Mic, MicOff, PhoneOff, RefreshCw, Users, Video, VideoOff } from 'lucide-react'
+import { Disc, Mic, MicOff, PhoneOff, RefreshCw, Square, Users, Video, VideoOff } from 'lucide-react'
 import {
   RoomEvent,
   Track,
@@ -19,6 +19,7 @@ import { RELAY_ONLY, createCallRoom, normalizeLiveKitUrl } from '../lib/livekitR
 import { ApiError } from '../lib/http'
 import { translateErrorCode } from '../lib/errorMessages'
 import { useAuthStore } from '../stores/authStore'
+import { toast } from '../stores/toastStore'
 
 const TERMINAL_STATUSES = ['Completed', 'Declined', 'Cancelled', 'Missed', 'Failed']
 
@@ -61,6 +62,7 @@ export function CallPage() {
   const [remoteSnapshots, setRemoteSnapshots] = useState<ParticipantSnapshot[]>([])
   const [localVideoTrack, setLocalVideoTrack] = useState<Track | null>(null)
   const [localSpeaking, setLocalSpeaking] = useState(false)
+  const [recordingBusy, setRecordingBusy] = useState(false)
 
   const roomRef = useRef<Room | null>(null)
   const remoteAudioRef = useRef<HTMLDivElement | null>(null)
@@ -294,6 +296,33 @@ export function CallPage() {
     setLocalVideoTrack(next ? getActiveCameraTrack(room.localParticipant) : null)
   }
 
+  const activeRecording = callQuery.data?.activeRecording ?? null
+  const isRecordingNow = activeRecording?.status === 'Recording'
+  const isProcessingRecording = activeRecording?.status === 'Processing'
+  const canToggleRecording =
+    connectionState === 'connected' && callQuery.data?.status === 'InProgress' && !isProcessingRecording
+
+  const toggleRecording = async () => {
+    if (!callId || recordingBusy) {
+      return
+    }
+
+    setRecordingBusy(true)
+    try {
+      if (isRecordingNow) {
+        await callsApi.stopRecording(callId)
+      } else {
+        await callsApi.startRecording(callId)
+      }
+      await queryClient.invalidateQueries({ queryKey: ['call', callId] })
+    } catch (error) {
+      const code = error instanceof ApiError ? error.code : 'CALL_RECORDING_UNAVAILABLE'
+      toast.error(translateErrorCode(t, code))
+    } finally {
+      setRecordingBusy(false)
+    }
+  }
+
   if (callQuery.isLoading) {
     return (
       <div className="flex h-full items-center justify-center gap-2 text-sm text-slate-300">
@@ -389,6 +418,16 @@ export function CallPage() {
               <Users className="h-3.5 w-3.5 text-sky-300" />
               {t('call.participants_count', { count: totalCount })}
             </span>
+            {(isRecordingNow || isProcessingRecording) && activeRecording && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-400/40 bg-rose-500/20 px-2.5 py-0.5 text-xs font-semibold text-rose-200">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-rose-400" />
+                {isProcessingRecording
+                  ? t('call.recording_processing')
+                  : t('call.recording_badge', {
+                      name: activeRecording.startedByDisplayName || t('call.you'),
+                    })}
+              </span>
+            )}
           </div>
           <p className="text-xs text-slate-400">
             {connectionState === 'connecting'
@@ -520,6 +559,27 @@ export function CallPage() {
           >
             {camOn ? <Video className="h-4 w-4" /> : <VideoOff className="h-4 w-4" />}
             <span>{camOn ? t('call.camera_on') : t('call.camera_off')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void toggleRecording()}
+            disabled={!canToggleRecording || recordingBusy}
+            className={`inline-flex items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+              isRecordingNow
+                ? 'border border-rose-400/50 bg-rose-500/25 text-rose-100 hover:bg-rose-500/35'
+                : 'bg-white/15 text-white hover:bg-white/20'
+            }`}
+          >
+            {isRecordingNow ? <Square className="h-3.5 w-3.5 fill-current" /> : <Disc className="h-4 w-4 text-rose-300" />}
+            <span>
+              {recordingBusy
+                ? isRecordingNow
+                  ? t('call.record_stopping')
+                  : t('call.record_starting')
+                : isRecordingNow
+                  ? t('call.record_stop')
+                  : t('call.record_start')}
+            </span>
           </button>
           <button
             type="button"

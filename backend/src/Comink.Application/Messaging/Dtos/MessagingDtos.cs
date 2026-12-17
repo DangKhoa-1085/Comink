@@ -138,7 +138,8 @@ public record MessageDto(
     DateTimeOffset? EditedAt,
     DateTimeOffset? DeletedAt,
     IReadOnlyList<ReactionSummaryDto> Reactions,
-    bool IsEncrypted = false);
+    bool IsEncrypted = false,
+    Guid? CallId = null);
 
 /// <summary>Hội thoại đầy đủ (chi tiết).</summary>
 public record ConversationDto(

@@ -371,6 +371,139 @@ public class CallService : ICallService
     }
 
     /// <inheritdoc />
+    public async Task<OperationResult<CallRecordingDto>> StartRecordingAsync(
+        Guid currentUserId,
+        Guid callId,
+        CancellationToken cancellationToken = default)
+    {
+        var call = await FindCallForMemberAsync(callId, currentUserId, cancellationToken);
+        if (call is null)
+        {
+            return OperationResult<CallRecordingDto>.Failure(ErrorCodes.CallNotFound);
+        }
+
+        if (!CallRules.CanRecord(call.Status))
+        {
+            return OperationResult<CallRecordingDto>.Failure(ErrorCodes.CallNotInProgress);
+        }
+
+        if (!_provider.IsRecordingConfigured)
+        {
+            return OperationResult<CallRecordingDto>.Failure(ErrorCodes.CallRecordingUnavailable);
+        }
+
+        var hasActive = await _db.CallRecordings
+            .AsNoTracking()
+            .AnyAsync(
+                r => r.CallId == call.Id &&
+                     r.Status == CallRecordingStatus.Recording,
+                cancellationToken);
+        if (hasActive)
+        {
+            return OperationResult<CallRecordingDto>.Failure(ErrorCodes.CallRecordingAlreadyActive);
+        }
+
+        var recordingId = Guid.CreateVersion7();
+        var storagePath = _liveKit.Recording.BuildStoragePath(call.Id, recordingId);
+        CallRecordingStartResult startResult;
+        try
+        {
+            startResult = await _provider.StartAudioRecordingAsync(call.RoomName, storagePath, cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Không khởi tạo được LiveKit Egress ghi âm cho cuộc gọi {CallId}", call.Id);
+            return OperationResult<CallRecordingDto>.Failure(ErrorCodes.CallRecordingUnavailable);
+        }
+
+        var recording = new CallRecording
+        {
+            Id = recordingId,
+            CallId = call.Id,
+            StartedBy = currentUserId,
+            EgressId = startResult.EgressId,
+            StoragePath = startResult.StoragePath,
+            Status = CallRecordingStatus.Recording,
+            Format = "mp4",
+            StartedAt = DateTimeOffset.UtcNow
+        };
+        _db.CallRecordings.Add(recording);
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var starterName = await GetDisplayNameAsync(currentUserId, cancellationToken);
+        var dto = ToRecordingDto(recording, starterName);
+
+        var memberIds = call.Participants.Select(p => p.UserId).ToList();
+        var callDto = await ToDtoAsync(call.Id, cancellationToken);
+        await _notifier.CallUpdatedAsync(memberIds, callDto, cancellationToken);
+
+        return OperationResult<CallRecordingDto>.Success(dto);
+    }
+
+    /// <inheritdoc />
+    public async Task<OperationResult<CallRecordingDto>> StopRecordingAsync(
+        Guid currentUserId,
+        Guid callId,
+        CancellationToken cancellationToken = default)
+    {
+        var call = await FindCallForMemberAsync(callId, currentUserId, cancellationToken);
+        if (call is null)
+        {
+            return OperationResult<CallRecordingDto>.Failure(ErrorCodes.CallNotFound);
+        }
+
+        var recording = await _db.CallRecordings
+            .Include(r => r.Starter)
+            .ThenInclude(u => u.Profile)
+            .Where(r => r.CallId == call.Id && r.Status == CallRecordingStatus.Recording)
+            .OrderByDescending(r => r.StartedAt)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (recording is null)
+        {
+            return OperationResult<CallRecordingDto>.Failure(ErrorCodes.CallRecordingNotFound);
+        }
+
+        await _provider.StopRecordingAsync(recording.EgressId, cancellationToken);
+        recording.Status = CallRecordingStatus.Processing;
+        recording.EndedAt ??= DateTimeOffset.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var memberIds = call.Participants.Select(p => p.UserId).ToList();
+        var callDto = await ToDtoAsync(call.Id, cancellationToken);
+        await _notifier.CallUpdatedAsync(memberIds, callDto, cancellationToken);
+
+        return OperationResult<CallRecordingDto>.Success(ToRecordingDto(recording));
+    }
+
+    /// <inheritdoc />
+    public async Task<OperationResult<IReadOnlyList<CallRecordingDto>>> GetRecordingsAsync(
+        Guid currentUserId,
+        Guid callId,
+        CancellationToken cancellationToken = default)
+    {
+        var isMember = await _db.CallParticipants
+            .AsNoTracking()
+            .AnyAsync(p => p.CallId == callId && p.UserId == currentUserId, cancellationToken);
+
+        if (!isMember)
+        {
+            return OperationResult<IReadOnlyList<CallRecordingDto>>.Failure(ErrorCodes.CallNotFound);
+        }
+
+        var recordings = await _db.CallRecordings
+            .AsNoTracking()
+            .Include(r => r.Starter)
+            .ThenInclude(u => u.Profile)
+            .Where(r => r.CallId == callId)
+            .OrderByDescending(r => r.StartedAt)
+            .ToListAsync(cancellationToken);
+
+        var items = recordings.Select(r => ToRecordingDto(r)).ToList();
+        return OperationResult<IReadOnlyList<CallRecordingDto>>.Success(items);
+    }
+
+    /// <inheritdoc />
     public async Task<OperationResult<CallDto>> GetByIdAsync(
         Guid currentUserId,
         Guid callId,
@@ -484,10 +617,21 @@ public class CallService : ICallService
             }
         }
 
+        var callIds = pageRows.Select(r => r.CallId).Distinct().ToList();
+        var recordingCounts = callIds.Count == 0
+            ? new Dictionary<Guid, int>()
+            : await _db.CallRecordings
+                .AsNoTracking()
+                .Where(r => callIds.Contains(r.CallId) && r.Status == CallRecordingStatus.Completed)
+                .GroupBy(r => r.CallId)
+                .Select(g => new { g.Key, Count = g.Count() })
+                .ToDictionaryAsync(x => x.Key, x => x.Count, cancellationToken);
+
         var items = pageRows
             .Select(row =>
             {
                 peersByConversation.TryGetValue(row.ConversationId, out var peer);
+                recordingCounts.TryGetValue(row.CallId, out var recCount);
                 return new CallSummaryDto(
                     row.CallId,
                     row.ConversationId,
@@ -505,7 +649,8 @@ public class CallService : ICallService
                     peer,
                     row.InitiatorDisplayName ?? string.Empty,
                     row.AnsweredAt,
-                    row.EndedAt);
+                    row.EndedAt,
+                    recCount);
             })
             .ToList();
 
@@ -638,6 +783,12 @@ public class CallService : ICallService
         CallProviderEvent providerEvent,
         CancellationToken cancellationToken = default)
     {
+        if (providerEvent.Type == CallProviderEventType.RecordingEnded)
+        {
+            await HandleRecordingEndedAsync(providerEvent, cancellationToken);
+            return;
+        }
+
         var call = await _db.Calls
             .Include(c => c.Participants)
             .FirstOrDefaultAsync(c => c.RoomName == providerEvent.RoomName, cancellationToken);
@@ -721,6 +872,17 @@ public class CallService : ICallService
         if (status == CallStatus.Missed)
         {
             MarkInvitedAsMissed(call);
+        }
+
+        // Dừng các phiên ghi âm còn đang chạy trước khi xóa room.
+        var activeRecordings = await _db.CallRecordings
+            .Where(r => r.CallId == call.Id && r.Status == CallRecordingStatus.Recording)
+            .ToListAsync(cancellationToken);
+        foreach (var rec in activeRecordings)
+        {
+            rec.Status = CallRecordingStatus.Processing;
+            rec.EndedAt ??= now;
+            await _provider.StopRecordingAsync(rec.EgressId, cancellationToken);
         }
 
         await _db.SaveChangesAsync(cancellationToken);
@@ -865,6 +1027,87 @@ public class CallService : ICallService
         return string.IsNullOrWhiteSpace(name) ? userId.ToString() : name;
     }
 
+    private async Task HandleRecordingEndedAsync(
+        CallProviderEvent providerEvent,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(providerEvent.EgressId))
+        {
+            return;
+        }
+
+        var recording = await _db.CallRecordings
+            .Include(r => r.Starter)
+            .ThenInclude(u => u.Profile)
+            .FirstOrDefaultAsync(r => r.EgressId == providerEvent.EgressId, cancellationToken);
+
+        if (recording is null)
+        {
+            _logger.LogDebug("Bỏ qua egress_ended cho EgressId lạ {EgressId}", providerEvent.EgressId);
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        recording.EndedAt ??= now;
+        recording.DurationSeconds = CallRules.NanosecondsToSeconds(providerEvent.RecordingDurationNs) ??
+            CallRules.ComputeDurationSeconds(recording.StartedAt, recording.EndedAt);
+        recording.SizeBytes = providerEvent.RecordingSizeBytes;
+
+        var hasError = !string.IsNullOrWhiteSpace(providerEvent.RecordingError);
+        var fileUrl = hasError
+            ? null
+            : _liveKit.Recording.BuildPublicUrl(recording.StoragePath, providerEvent.RecordingLocation);
+
+        if (hasError || string.IsNullOrWhiteSpace(fileUrl))
+        {
+            var err = hasError ? providerEvent.RecordingError!.Trim() : "Missing recording file URL";
+            recording.ErrorMessage = err.Length > 500 ? err[..500] : err;
+            recording.Status = CallRecordingStatus.Failed;
+            recording.FileUrl = null;
+        }
+        else
+        {
+            recording.ErrorMessage = null;
+            recording.FileUrl = fileUrl;
+            recording.Status = CallRecordingStatus.Completed;
+        }
+
+        await _db.SaveChangesAsync(cancellationToken);
+
+        var memberIds = await _db.CallParticipants
+            .AsNoTracking()
+            .Where(p => p.CallId == recording.CallId)
+            .Select(p => p.UserId)
+            .ToListAsync(cancellationToken);
+        if (memberIds.Count > 0)
+        {
+            var callDto = await ToDtoAsync(recording.CallId, cancellationToken);
+            await _notifier.CallUpdatedAsync(memberIds, callDto, cancellationToken);
+        }
+    }
+
+    private static CallRecordingDto ToRecordingDto(CallRecording r, string? overrideStarterName = null)
+    {
+        var starterName = overrideStarterName ??
+            r.Starter?.Profile?.DisplayName ??
+            r.Starter?.UserName ??
+            string.Empty;
+
+        return new CallRecordingDto(
+            r.Id,
+            r.CallId,
+            r.StartedBy,
+            starterName,
+            r.Status.ToString(),
+            r.FileUrl,
+            r.Format,
+            r.DurationSeconds,
+            r.SizeBytes,
+            r.StartedAt,
+            r.EndedAt,
+            r.ErrorMessage);
+    }
+
     private async Task<CallDto> ToDtoAsync(Guid callId, CancellationToken cancellationToken)
     {
         var call = await _db.Calls
@@ -873,6 +1116,18 @@ public class CallService : ICallService
             .ThenInclude(p => p.User)
             .ThenInclude(u => u.Profile)
             .FirstAsync(c => c.Id == callId, cancellationToken);
+
+        var recordings = await _db.CallRecordings
+            .AsNoTracking()
+            .Include(r => r.Starter)
+            .ThenInclude(u => u.Profile)
+            .Where(r => r.CallId == callId)
+            .OrderByDescending(r => r.StartedAt)
+            .ToListAsync(cancellationToken);
+
+        var activeRec = recordings
+            .FirstOrDefault(r => r.Status is CallRecordingStatus.Recording or CallRecordingStatus.Processing);
+        var completedCount = recordings.Count(r => r.Status == CallRecordingStatus.Completed);
 
         var participants = call.Participants
             .OrderBy(p => p.InvitedAt)
@@ -895,6 +1150,8 @@ public class CallService : ICallService
             call.EndedAt,
             call.DurationSeconds,
             call.EndReason?.ToString(),
-            participants);
+            participants,
+            activeRec is null ? null : ToRecordingDto(activeRec),
+            completedCount);
     }
 }

@@ -682,6 +682,26 @@ Giới hạn số tin ghim mỗi hội thoại (**tối đa 10**, đã chốt) k
 
 Lịch sử cuộc gọi của một người = truy vấn `call_participants` theo `user_id`. **Cuộc gọi nhỡ** = dòng có `status = 'Missed'`.
 
+#### `call_recordings` *(có từ migration `Calls_AddCallRecordings`)*
+
+| Cột | Kiểu | Ghi chú |
+|---|---|---|
+| `id` | uuid | PK (UUIDv7) |
+| `call_id` | uuid | NN, FK→calls `CASCADE` |
+| `started_by` | uuid | NN, FK→users `RESTRICT` |
+| `egress_id` | varchar(120) | NN, **UQ**. Mã phiên LiveKit Egress |
+| `status` | varchar(16) | NN (`Recording`, `Processing`, `Completed`, `Failed`), mặc định `Recording` |
+| `storage_path` | varchar(500) | NN. Đường dẫn tương đối trên bucket (`recordings/{callId}/{recordingId}.mp4`) |
+| `file_url` | varchar(1000) | URL công khai sau khi Egress hoàn tất tải lên S3/Supabase |
+| `format` | varchar(16) | NN, mặc định `mp4` |
+| `duration_seconds` | int | `CHECK (duration_seconds IS NULL OR duration_seconds >= 0)` |
+| `size_bytes` | bigint | `CHECK (size_bytes IS NULL OR size_bytes >= 0)` |
+| `error_message` | varchar(500) | Thông báo lỗi nếu Egress thất bại |
+| `started_at` | timestamptz | NN |
+| `ended_at` | timestamptz | |
+
+Chỉ mục: `ix_call_recordings_call_id_started_at` (`call_id, started_at DESC`), `ix_call_recordings_egress_id` (UQ).
+
 ### 3.5. Module Hình ảnh và Tệp
 
 #### `media_assets`
@@ -1032,6 +1052,7 @@ Chỉ tạo bảng khi cần, mỗi nhóm một migration riêng:
 | M7 | `messages.reply_to_message_id`, `forwarded_from_message_id` (FK→`messages` `SET NULL`), `edited_at`, `deleted_at`; `message_reactions`; `pinned_messages`; `conversation_members.muted_until`; chỉ mục GIN trigram cho tìm kiếm tin (migration `Messaging_AddMessageFeatures`, GĐ 7 — Ưu tiên 2) | Nhắn tin **nâng cao**: phản hồi/sửa/thu hồi/cảm xúc/ghim/chuyển tiếp/tìm kiếm/tắt thông báo |
 | N-x | Từng nhóm **nâng cao** khi làm tới: hashtags/saved_posts, reactions/pins/reply/forward/edit/search, `blocks` (`Social_AddBlocks`), albums (`Social_AddAlbums`), tùy chọn hộp thoại chat (`Messaging_AddConversationPreferences`), `daily_stats`, `banned_keywords`, cài đặt riêng tư và mute | Chỉ sau khi mức cơ bản của nhóm đó xong |
 | `Messaging_AddE2eeKeys` | `user_e2ee_keys`, `conversation_e2ee_keys`, cột `is_encrypted` trên `messages` và `media_assets`, nới `ck_messages_content_length` lên 24.000 cho `is_encrypted = true` | Mã hóa đầu cuối (E2EE) 1–1, nhóm và tệp đính kèm *(migration `20261215081138_Messaging_AddE2eeKeys`)* |
+| `Calls_AddCallRecordings` | `call_recordings` | Ghi âm cuộc gọi hai chiều qua LiveKit Egress + S3/Supabase *(migration `Calls_AddCallRecordings`)* |
 | Cuối (`Ai_AddAiTables`) | `ai_conversations`, `ai_messages`, `ai_usage_logs` | Sau khi các chức năng chính ổn định *(Đã tạo migration `20261210063121_Ai_AddAiTables` — GĐ 7 Đợt 3)* |
 
 ### 6.4. Môi trường và triển khai

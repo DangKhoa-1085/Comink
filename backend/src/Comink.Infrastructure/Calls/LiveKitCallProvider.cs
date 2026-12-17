@@ -34,6 +34,9 @@ public class LiveKitCallProvider : ICallProvider, IDisposable
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
     }
 
+    /// <summary>Đã cấu hình đủ LiveKit và kho lưu trữ ghi âm S3/Supabase chưa.</summary>
+    public bool IsRecordingConfigured => _options.IsConfigured && _options.Recording.IsConfigured;
+
     /// <inheritdoc />
     public async Task<string> CreateRoomAsync(string roomName, CancellationToken cancellationToken = default)
     {
@@ -102,6 +105,90 @@ public class LiveKitCallProvider : ICallProvider, IDisposable
         return Task.FromResult(SignJwt(payload));
     }
 
+    /// <inheritdoc />
+    public async Task<CallRecordingStartResult> StartAudioRecordingAsync(
+        string roomName,
+        string filePath,
+        CancellationToken cancellationToken = default)
+    {
+        EnsureConfigured();
+        if (!_options.Recording.IsConfigured)
+        {
+            throw new InvalidOperationException("Chưa cấu hình LiveKit:Recording (S3/Supabase Storage).");
+        }
+
+        var rec = _options.Recording;
+        var s3Config = new Dictionary<string, object?>
+        {
+            ["access_key"] = rec.AccessKey.Trim(),
+            ["secret"] = rec.Secret.Trim(),
+            ["region"] = rec.Region.Trim(),
+            ["bucket"] = rec.Bucket.Trim(),
+            ["force_path_style"] = rec.ForcePathStyle
+        };
+        if (!string.IsNullOrWhiteSpace(rec.Endpoint))
+        {
+            s3Config["endpoint"] = rec.Endpoint.Trim();
+        }
+
+        var body = new Dictionary<string, object?>
+        {
+            ["room_name"] = roomName,
+            ["audio_only"] = true,
+            ["file_outputs"] = new[]
+            {
+                new Dictionary<string, object?>
+                {
+                    ["file_type"] = "MP4",
+                    ["filepath"] = filePath,
+                    ["s3"] = s3Config
+                }
+            }
+        };
+
+        var responseJson = await TwirpWithResponseAsync(
+            "Egress/StartRoomCompositeEgress",
+            body,
+            AdminToken(),
+            cancellationToken);
+
+        using var doc = JsonDocument.Parse(responseJson);
+        var egressId = doc.RootElement.TryGetProperty("egress_id", out var snakeId)
+            ? snakeId.GetString()
+            : doc.RootElement.TryGetProperty("egressId", out var camelId)
+                ? camelId.GetString()
+                : null;
+
+        if (string.IsNullOrWhiteSpace(egressId))
+        {
+            throw new InvalidOperationException($"LiveKit StartRoomCompositeEgress không trả về egress_id: {responseJson}");
+        }
+
+        _logger.LogInformation("Đã bắt đầu ghi âm LiveKit Egress {EgressId} cho room {Room}", egressId, roomName);
+        return new CallRecordingStartResult(egressId, filePath);
+    }
+
+    /// <inheritdoc />
+    public async Task StopRecordingAsync(string egressId, CancellationToken cancellationToken = default)
+    {
+        EnsureConfigured();
+        if (string.IsNullOrWhiteSpace(egressId))
+        {
+            return;
+        }
+
+        try
+        {
+            await TwirpAsync("Egress/StopEgress", new { egress_id = egressId }, AdminToken(), cancellationToken);
+            _logger.LogInformation("Đã gửi lệnh dừng ghi âm LiveKit Egress {EgressId}", egressId);
+        }
+        catch (Exception exception)
+        {
+            // Egress có thể đã tự dừng khi room đóng — chỉ ghi warning để không làm kẹt thao tác kết thúc gọi.
+            _logger.LogWarning(exception, "Không dừng được LiveKit Egress {EgressId} (có thể đã dừng)", egressId);
+        }
+    }
+
     public void Dispose() => _http.Dispose();
 
     /// <summary>JWT cho thao tác quản trị (tạo/xoá room); hạn 60 giây.</summary>
@@ -118,7 +205,8 @@ public class LiveKitCallProvider : ICallProvider, IDisposable
             {
                 ["roomCreate"] = true,
                 ["roomList"] = true,
-                ["roomAdmin"] = true
+                ["roomAdmin"] = true,
+                ["roomRecord"] = true
             }
         });
     }
@@ -139,7 +227,14 @@ public class LiveKitCallProvider : ICallProvider, IDisposable
         Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     /// <summary>Gọi một method Twirp của LiveKit (JSON, Bearer token).</summary>
-    private async Task TwirpAsync(
+    private Task TwirpAsync(
+        string method,
+        object body,
+        string token,
+        CancellationToken cancellationToken) =>
+        TwirpWithResponseAsync(method, body, token, cancellationToken);
+
+    private async Task<string> TwirpWithResponseAsync(
         string method,
         object body,
         string token,
@@ -159,13 +254,15 @@ public class LiveKitCallProvider : ICallProvider, IDisposable
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
         using var response = await _http.SendAsync(request, cancellationToken);
+        var payload = await response.Content.ReadAsStringAsync(cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            var error = await response.Content.ReadAsStringAsync(cancellationToken);
             throw new InvalidOperationException(
                 string.Create(CultureInfo.InvariantCulture,
-                    $"LiveKit {method} ({_options.ServerUrl}) lỗi {(int)response.StatusCode}: {error}"));
+                    $"LiveKit {method} ({_options.ServerUrl}) lỗi {(int)response.StatusCode}: {payload}"));
         }
+
+        return payload;
     }
 
     private void EnsureConfigured()

@@ -33,6 +33,9 @@ public class LiveKitOptions
     /// <summary>API secret đã bỏ khoảng trắng thừa (tránh lỗi ký/xác thực JWT).</summary>
     public string TrimmedApiSecret => ApiSecret.Trim();
 
+    /// <summary>Cấu hình LiveKit Egress + S3/Supabase để ghi âm cuộc gọi.</summary>
+    public LiveKitRecordingOptions Recording { get; set; } = new();
+
     /// <summary>Đã cấu hình đủ để gọi hay chưa.</summary>
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(TrimmedApiKey) && !string.IsNullOrWhiteSpace(TrimmedApiSecret);
@@ -129,5 +132,51 @@ public class LiveKitOptions
                 PublicUrl = envUrl;
             }
         }
+    }
+}
+
+/// <summary>
+/// Cấu hình kho S3 tương thích (Supabase Storage, Cloudflare R2, AWS S3) cho LiveKit Egress ghi âm.
+/// </summary>
+public class LiveKitRecordingOptions
+{
+    public string Bucket { get; set; } = string.Empty;
+    public string Region { get; set; } = string.Empty;
+    public string Endpoint { get; set; } = string.Empty;
+    public string AccessKey { get; set; } = string.Empty;
+    public string Secret { get; set; } = string.Empty;
+    public bool ForcePathStyle { get; set; } = true;
+
+    /// <summary>
+    /// URL công khai gốc của bucket (ví dụ Supabase:
+    /// <c>https://&lt;ref&gt;.supabase.co/storage/v1/object/public/comink-recordings</c>).
+    /// </summary>
+    public string PublicBaseUrl { get; set; } = string.Empty;
+
+    public string PathPrefix { get; set; } = "recordings";
+
+    public bool IsConfigured =>
+        !string.IsNullOrWhiteSpace(Bucket) &&
+        !string.IsNullOrWhiteSpace(Region) &&
+        !string.IsNullOrWhiteSpace(AccessKey) &&
+        !string.IsNullOrWhiteSpace(Secret);
+
+    public string BuildStoragePath(Guid callId, Guid recordingId)
+    {
+        var prefix = PathPrefix.Trim().Trim('/');
+        return string.IsNullOrWhiteSpace(prefix)
+            ? $"{callId}/{recordingId}.mp4"
+            : $"{prefix}/{callId}/{recordingId}.mp4";
+    }
+
+    public string? BuildPublicUrl(string storagePath, string? fallbackLocation)
+    {
+        var baseUrl = PublicBaseUrl.Trim().TrimEnd('/');
+        if (!string.IsNullOrWhiteSpace(baseUrl))
+        {
+            return $"{baseUrl}/{storagePath.TrimStart('/')}";
+        }
+
+        return string.IsNullOrWhiteSpace(fallbackLocation) ? null : fallbackLocation.Trim();
     }
 }

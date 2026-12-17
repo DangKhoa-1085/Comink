@@ -121,6 +121,10 @@ public static class ErrorCodes
     public const string CallAlreadyActive = "CALL_ALREADY_ACTIVE";
     public const string CallAlreadyEnded = "CALL_ALREADY_ENDED";
     public const string CallNotRinging = "CALL_NOT_RINGING";
+    public const string CallNotInProgress = "CALL_NOT_IN_PROGRESS";
+    public const string CallRecordingAlreadyActive = "CALL_RECORDING_ALREADY_ACTIVE";
+    public const string CallRecordingNotFound = "CALL_RECORDING_NOT_FOUND";
+    public const string CallRecordingUnavailable = "CALL_RECORDING_UNAVAILABLE";
     public const string CallProviderUnavailable = "CALL_PROVIDER_UNAVAILABLE";
 
     // --- Comink Locket ---
