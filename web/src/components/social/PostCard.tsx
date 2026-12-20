@@ -509,7 +509,15 @@ function CommentSection({ post, onChange }: { post: Post; onChange: () => void }
         </ul>
       )}
 
-      <div className="mt-3 flex items-center gap-2">
+      <form
+        className="mt-3 flex items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault()
+          if (!createMutation.isPending && draft.trim().length > 0) {
+            createMutation.mutate()
+          }
+        }}
+      >
         <input
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
@@ -518,18 +526,18 @@ function CommentSection({ post, onChange }: { post: Post; onChange: () => void }
           className="h-9 min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm outline-none focus:border-sky-400 dark:border-slate-700 dark:bg-[#1A2234] dark:text-slate-100"
         />
         {replyTo && (
-          <Button variant="ghost" size="sm" onClick={() => setReplyTo(null)}>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setReplyTo(null)}>
             {t('common.cancel')}
           </Button>
         )}
         <Button
+          type="submit"
           size="sm"
-          onClick={() => draft.trim() && createMutation.mutate()}
           disabled={createMutation.isPending || draft.trim().length === 0}
         >
           {t('social.send')}
         </Button>
-      </div>
+      </form>
       <p className="mt-1 text-[11px] text-slate-400">{timeAgo(post.createdAt, i18n.language)}</p>
     </div>
   )

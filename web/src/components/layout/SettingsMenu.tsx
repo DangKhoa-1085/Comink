@@ -88,7 +88,8 @@ export function SettingsMenu({ placement, compact = false }: SettingsMenuProps) 
           aria-label={t('nav.settings')}
           aria-expanded={open}
           className={cn(
-            'flex h-9 w-9 items-center justify-center rounded-xl transition-colors',
+            'flex items-center justify-center rounded-xl transition-colors',
+            placement === 'sidebar-bottom' ? 'mx-auto h-10 w-10' : 'h-9 w-9',
             open
               ? 'bg-sky-50 text-sky-700 dark:bg-sky-500/20 dark:text-sky-300'
               : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80 dark:bg-[#1A2234] dark:text-slate-300 dark:hover:bg-slate-800',
