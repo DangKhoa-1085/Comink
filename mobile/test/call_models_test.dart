@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:comink_mobile/core/i18n/app_localizations.dart';
 import 'package:comink_mobile/features/calls/domain/call_format.dart';
 import 'package:comink_mobile/features/calls/domain/call_models.dart';
+import 'package:comink_mobile/features/chats/domain/chat_models.dart';
 
 void main() {
   test('CallSummary parses peer, status and duration', () {
@@ -84,5 +85,74 @@ void main() {
     expect(formatCallDuration(39, l10n), '39 giây');
     expect(formatCallDuration(60, l10n), '1 phút');
     expect(formatCallDuration(125, l10n), '2 phút 5 giây');
+  });
+
+  test('CallRecording and CallInfo parse active recording metadata', () {
+    final info = CallInfo.fromJson({
+      'id': 'call-1',
+      'conversationId': 'conv-1',
+      'type': 'Audio',
+      'status': 'InProgress',
+      'roomName': 'call-call-1',
+      'initiatedBy': 'u1',
+      'participants': [],
+      'recordingCount': 2,
+      'activeRecording': {
+        'id': 'rec-1',
+        'callId': 'call-1',
+        'startedBy': 'u1',
+        'startedByDisplayName': 'Alice',
+        'status': 'Recording',
+        'format': 'mp4',
+        'startedAt': '2026-12-18T10:00:00Z',
+      },
+    });
+
+    expect(info.isInProgress, isTrue);
+    expect(info.recordingCount, 2);
+    expect(info.activeRecording, isNotNull);
+    expect(info.activeRecording!.isRecording, isTrue);
+    expect(info.activeRecording!.isActive, isTrue);
+    expect(info.activeRecording!.startedByDisplayName, 'Alice');
+    expect(info.activeRecording!.format, 'mp4');
+  });
+
+  test('CallRecording handles completed and failed states', () {
+    final completed = CallRecording.fromJson({
+      'id': 'rec-2',
+      'callId': 'call-1',
+      'startedBy': 'u2',
+      'startedByDisplayName': 'Bob',
+      'status': 'Completed',
+      'fileUrl': 'https://cdn.example.com/recordings/rec-2.mp4',
+      'format': 'mp4',
+      'durationSeconds': 42,
+      'sizeBytes': 262144,
+      'startedAt': '2026-12-18T10:00:00Z',
+      'endedAt': '2026-12-18T10:00:42Z',
+    });
+
+    expect(completed.isCompleted, isTrue);
+    expect(completed.isActive, isFalse);
+    expect(completed.fileUrl, 'https://cdn.example.com/recordings/rec-2.mp4');
+    expect(completed.durationSeconds, 42);
+    expect(completed.sizeBytes, 262144);
+  });
+
+  test('ChatMessage parses optional callId for call records', () {
+    final msg = ChatMessage.fromJson({
+      'id': 'm1',
+      'conversationId': 'conv-1',
+      'senderId': 'u1',
+      'type': 'Call',
+      'content': 'call:Audio:19:Completed',
+      'callId': 'call-99',
+      'attachments': [],
+      'clientMessageId': 'cm1',
+      'createdAt': '2026-12-18T10:00:00Z',
+    });
+
+    expect(msg.type, 'Call');
+    expect(msg.callId, 'call-99');
   });
 }

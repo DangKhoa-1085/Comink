@@ -1,12 +1,13 @@
 // Ánh xạ bài viết sang DTO bằng số truy vấn cố định cho cả một trang (tránh N+1).
 using Comink.Application.Social.Dtos;
+using Comink.Domain.Enums;
 using Comink.Infrastructure.Persistence;
 using Comink.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace Comink.Infrastructure.Social;
 
-/// <summary>Chuyển danh sách bài viết sang DTO chỉ với 5 truy vấn cho cả trang.</summary>
+/// <summary>Chuyển danh sách bài viết sang DTO với số truy vấn cố định cho cả trang.</summary>
 internal static class PostMapping
 {
     public static async Task<List<PostDto>> ToDtosAsync(
@@ -94,26 +95,58 @@ internal static class PostMapping
                         row.DurationSeconds))
                     .ToList());
 
-        // 4) Người xem đã thích bài nào — 1 truy vấn
-        var likedPostIds = await db.PostLikes
+        // 4) Cảm xúc của người xem trên các bài trong trang — 1 truy vấn
+        var myReactions = await db.PostLikes
             .AsNoTracking()
             .Where(l => l.UserId == viewerId && allPostIds.Contains(l.PostId))
-            .Select(l => l.PostId)
+            .Select(l => new { l.PostId, l.ReactionType })
             .ToListAsync(cancellationToken);
 
-        var likedSet = likedPostIds.ToHashSet();
+        var myReactionByPost = myReactions.ToDictionary(l => l.PostId, l => l.ReactionType);
 
-        // 5) Ghép DTO (không truy vấn thêm)
+        // 5) Tổng hợp số lượng từng loại cảm xúc — 1 truy vấn
+        var reactionRows = await db.PostLikes
+            .AsNoTracking()
+            .Where(l => allPostIds.Contains(l.PostId))
+            .GroupBy(l => new { l.PostId, l.ReactionType })
+            .Select(g => new { g.Key.PostId, g.Key.ReactionType, Count = g.Count() })
+            .ToListAsync(cancellationToken);
+
+        var reactionSummaryByPost = reactionRows
+            .GroupBy(row => row.PostId)
+            .ToDictionary(
+                g => g.Key,
+                g => (IReadOnlyList<PostReactionCountDto>)g
+                    .OrderByDescending(row => row.Count)
+                    .ThenBy(row => (int)row.ReactionType)
+                    .Select(row => new PostReactionCountDto(row.ReactionType.ToString(), row.Count))
+                    .ToList());
+
+        // 6) Ghép DTO (không truy vấn thêm)
         var result = new List<PostDto>(posts.Count);
         foreach (var post in posts)
         {
             PostDto? sharedDto = null;
             if (post.SharedPostId is not null && sharedById.TryGetValue(post.SharedPostId.Value, out var shared))
             {
-                sharedDto = Build(shared, authorById, mediaByPost, likedSet, viewerId, sharedDto: null);
+                sharedDto = Build(
+                    shared,
+                    authorById,
+                    mediaByPost,
+                    myReactionByPost,
+                    reactionSummaryByPost,
+                    viewerId,
+                    sharedDto: null);
             }
 
-            result.Add(Build(post, authorById, mediaByPost, likedSet, viewerId, sharedDto));
+            result.Add(Build(
+                post,
+                authorById,
+                mediaByPost,
+                myReactionByPost,
+                reactionSummaryByPost,
+                viewerId,
+                sharedDto));
         }
 
         return result;
@@ -123,7 +156,8 @@ internal static class PostMapping
         Post post,
         IReadOnlyDictionary<Guid, UserSummaryDto> authorById,
         IReadOnlyDictionary<Guid, IReadOnlyList<MediaDto>> mediaByPost,
-        HashSet<Guid> likedSet,
+        IReadOnlyDictionary<Guid, PostReactionType> myReactionByPost,
+        IReadOnlyDictionary<Guid, IReadOnlyList<PostReactionCountDto>> reactionSummaryByPost,
         Guid viewerId,
         PostDto? sharedDto)
     {
@@ -137,6 +171,11 @@ internal static class PostMapping
                 null,
                 new RelationshipDto(FriendshipRelation.None, false, false));
 
+        var hasMyReaction = myReactionByPost.TryGetValue(post.Id, out var myReaction);
+        var summary = reactionSummaryByPost.TryGetValue(post.Id, out var counts)
+            ? counts
+            : [];
+
         return new PostDto(
             post.Id,
             author,
@@ -147,9 +186,11 @@ internal static class PostMapping
             post.LikeCount,
             post.CommentCount,
             post.ShareCount,
-            likedSet.Contains(post.Id),
+            hasMyReaction,
             post.AuthorId == viewerId,
             post.CreatedAt,
-            post.UpdatedAt);
+            post.UpdatedAt,
+            hasMyReaction ? myReaction.ToString() : null,
+            summary);
     }
 }

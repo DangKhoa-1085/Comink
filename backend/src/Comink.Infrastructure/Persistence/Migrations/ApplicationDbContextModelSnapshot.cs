@@ -1815,13 +1815,32 @@ namespace Comink.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("ReactionType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Like")
+                        .HasColumnName("reaction_type");
+
                     b.HasKey("PostId", "UserId")
                         .HasName("pk_post_likes");
 
                     b.HasIndex("UserId")
                         .HasDatabaseName("ix_post_likes_user_id");
 
-                    b.ToTable("post_likes", (string)null);
+                    b.HasIndex("PostId", "CreatedAt", "UserId")
+                        .IsDescending(false, true, true)
+                        .HasDatabaseName("ix_post_likes_post_id_created_at_user_id");
+
+                    b.HasIndex("PostId", "ReactionType", "CreatedAt", "UserId")
+                        .IsDescending(false, false, true, true)
+                        .HasDatabaseName("ix_post_likes_post_id_reaction_type_created_at_user_id");
+
+                    b.ToTable("post_likes", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_post_likes_reaction_type", "reaction_type IN ('Like', 'Love', 'Haha', 'Wow', 'Sad', 'Angry')");
+                        });
                 });
 
             modelBuilder.Entity("Comink.Infrastructure.Persistence.Entities.PostMedia", b =>

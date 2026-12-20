@@ -14,6 +14,26 @@ public record MediaDto(
     long SizeBytes = 0,
     decimal? DurationSeconds = null);
 
+/// <summary>Tổng số lượt theo từng loại cảm xúc của bài viết.</summary>
+public record PostReactionCountDto(string Type, int Count);
+
+/// <summary>Một người đã thả cảm xúc trên bài viết kèm trạng thái quan hệ với người xem.</summary>
+public record PostReactionItemDto(
+    UserSummaryDto User,
+    string ReactionType,
+    DateTimeOffset CreatedAt);
+
+/// <summary>Phản hồi danh sách người thả cảm xúc bài viết (kèm tổng hợp từng tab).</summary>
+public record PostReactionsResponse(
+    int TotalCount,
+    IReadOnlyList<PostReactionCountDto> Counts,
+    IReadOnlyList<PostReactionItemDto> Items,
+    string? NextCursor,
+    bool HasMore);
+
+/// <summary>Yêu cầu thả hoặc đổi cảm xúc bài viết.</summary>
+public record ReactPostRequest(string? ReactionType);
+
 /// <summary>Bài viết trả về cho client.</summary>
 public record PostDto(
     Guid Id,
@@ -28,7 +48,9 @@ public record PostDto(
     bool LikedByMe,
     bool IsMine,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? UpdatedAt);
+    DateTimeOffset? UpdatedAt,
+    string? MyReaction = null,
+    IReadOnlyList<PostReactionCountDto>? ReactionSummary = null);
 
 /// <summary>Bình luận của bài viết.</summary>
 public record CommentDto(

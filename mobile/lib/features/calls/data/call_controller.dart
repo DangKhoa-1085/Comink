@@ -18,6 +18,8 @@ class CallController extends Notifier<CallState> {
   StreamSubscription<CallRealtimeSignal>? _subscription;
   Timer? _resetTimer;
   bool _busy = false;
+  bool _refreshingCall = false;
+  DateTime? _lastCallRefreshAt;
 
   Room? get room => _room;
 
@@ -208,6 +210,40 @@ class CallController extends Notifier<CallState> {
     }
   }
 
+  /// Bật hoặc dừng ghi âm hai chiều cho cuộc gọi đang diễn ra; trả về mã lỗi nếu thất bại.
+  Future<String?> toggleRecording() async {
+    final call = state.call;
+    if (call == null || state.recordingBusy) {
+      return null;
+    }
+    final active = call.activeRecording;
+    if (active != null && active.isProcessing) {
+      return null;
+    }
+
+    state = state.copyWith(recordingBusy: true);
+    final endpoint = active != null && active.isRecording
+        ? '/api/calls/${call.id}/recording/stop'
+        : '/api/calls/${call.id}/recording/start';
+
+    try {
+      await ref.read(apiClientProvider).post(endpoint);
+      await _refreshCallSnapshot(call.id);
+      return null;
+    } on ApiException catch (error) {
+      return error.code.isNotEmpty ? error.code : 'INTERNAL_ERROR';
+    } catch (_) {
+      return 'INTERNAL_ERROR';
+    } finally {
+      if (!state.isIdle && state.call?.id == call.id) {
+        state = state.copyWith(
+          recordingBusy: false,
+          revision: state.revision + 1,
+        );
+      }
+    }
+  }
+
   void dismissEnded() {
     if (state.phase == CallPhase.ended) {
       _reset();
@@ -306,6 +342,48 @@ class CallController extends Notifier<CallState> {
       return;
     }
     state = state.copyWith(revision: state.revision + 1);
+    final call = state.call;
+    if (call != null &&
+        !call.isInProgress &&
+        (_room?.remoteParticipants.isNotEmpty ?? false)) {
+      unawaited(_refreshCallSnapshotIfDue(call.id));
+    }
+  }
+
+  Future<void> _refreshCallSnapshotIfDue(String callId) async {
+    final now = DateTime.now();
+    if (_refreshingCall ||
+        (_lastCallRefreshAt != null &&
+            now.difference(_lastCallRefreshAt!) < const Duration(seconds: 3))) {
+      return;
+    }
+    _lastCallRefreshAt = now;
+    await _refreshCallSnapshot(callId);
+  }
+
+  Future<void> _refreshCallSnapshot(String callId) async {
+    if (_refreshingCall) {
+      return;
+    }
+    _refreshingCall = true;
+    try {
+      final data = await ref.read(apiClientProvider).get('/api/calls/$callId');
+      if (data is Map && !state.isIdle && state.call?.id == callId) {
+        final refreshed = CallInfo.fromJson(data.cast<String, dynamic>());
+        if (refreshed.isTerminal) {
+          _finish(refreshed.endReason ?? refreshed.status);
+          return;
+        }
+        state = state.copyWith(
+          call: refreshed,
+          revision: state.revision + 1,
+        );
+      }
+    } on ApiException {
+      // Bỏ qua lỗi mạng tạm thời khi đồng bộ lại trạng thái cuộc gọi.
+    } finally {
+      _refreshingCall = false;
+    }
   }
 
   void _showError(String code) {

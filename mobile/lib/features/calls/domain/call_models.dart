@@ -17,6 +17,61 @@ class CallParticipant {
       );
 }
 
+/// Trạng thái và thông tin một bản ghi âm cuộc gọi do backend/LiveKit Egress quản lý.
+class CallRecording {
+  const CallRecording({
+    required this.id,
+    required this.callId,
+    required this.startedBy,
+    required this.startedByDisplayName,
+    required this.status,
+    required this.format,
+    required this.startedAt,
+    this.fileUrl,
+    this.durationSeconds,
+    this.sizeBytes,
+    this.endedAt,
+    this.errorMessage,
+  });
+
+  final String id;
+  final String callId;
+  final String startedBy;
+  final String startedByDisplayName;
+  final String status;
+  final String? fileUrl;
+  final String format;
+  final int? durationSeconds;
+  final int? sizeBytes;
+  final DateTime startedAt;
+  final DateTime? endedAt;
+  final String? errorMessage;
+
+  bool get isRecording => status == 'Recording';
+  bool get isProcessing => status == 'Processing';
+  bool get isCompleted => status == 'Completed';
+  bool get isFailed => status == 'Failed';
+  bool get isActive => isRecording || isProcessing;
+
+  factory CallRecording.fromJson(Map<String, dynamic> json) => CallRecording(
+        id: (json['id'] ?? '').toString(),
+        callId: (json['callId'] ?? '').toString(),
+        startedBy: (json['startedBy'] ?? '').toString(),
+        startedByDisplayName: (json['startedByDisplayName'] ?? '').toString(),
+        status: (json['status'] ?? '').toString(),
+        fileUrl: json['fileUrl']?.toString(),
+        format: (json['format'] ?? 'mp4').toString(),
+        durationSeconds:
+            json['durationSeconds'] is int ? json['durationSeconds'] as int : null,
+        sizeBytes: json['sizeBytes'] is int ? json['sizeBytes'] as int : null,
+        startedAt:
+            DateTime.tryParse((json['startedAt'] ?? '').toString())?.toLocal() ??
+                DateTime.now(),
+        endedAt: DateTime.tryParse((json['endedAt'] ?? '').toString())?.toLocal(),
+        errorMessage: json['errorMessage']?.toString(),
+      );
+}
+
 class CallInfo {
   const CallInfo({
     required this.id,
@@ -30,6 +85,8 @@ class CallInfo {
     this.endedAt,
     this.durationSeconds,
     this.endReason,
+    this.activeRecording,
+    this.recordingCount = 0,
   });
 
   final String id;
@@ -43,8 +100,11 @@ class CallInfo {
   final DateTime? endedAt;
   final int? durationSeconds;
   final String? endReason;
+  final CallRecording? activeRecording;
+  final int recordingCount;
 
   bool get isVideo => type == 'Video';
+  bool get isInProgress => status == 'InProgress';
   bool get isTerminal =>
       const {'Completed', 'Declined', 'Cancelled', 'Missed', 'Failed'}.contains(status);
 
@@ -63,6 +123,13 @@ class CallInfo {
         endedAt: DateTime.tryParse((json['endedAt'] ?? '').toString())?.toLocal(),
         durationSeconds: json['durationSeconds'] is int ? json['durationSeconds'] as int : null,
         endReason: json['endReason']?.toString(),
+        activeRecording: json['activeRecording'] is Map
+            ? CallRecording.fromJson(
+                (json['activeRecording'] as Map).cast<String, dynamic>(),
+              )
+            : null,
+        recordingCount:
+            json['recordingCount'] is int ? json['recordingCount'] as int : 0,
       );
 }
 
@@ -180,6 +247,7 @@ class CallState {
     this.errorCode,
     this.micEnabled = true,
     this.cameraEnabled = false,
+    this.recordingBusy = false,
     this.revision = 0,
     this.endedReason,
   });
@@ -191,6 +259,7 @@ class CallState {
   final String? errorCode;
   final bool micEnabled;
   final bool cameraEnabled;
+  final bool recordingBusy;
   final int revision;
   final String? endedReason;
 
@@ -202,6 +271,7 @@ class CallState {
     String? errorCode,
     bool? micEnabled,
     bool? cameraEnabled,
+    bool? recordingBusy,
     int? revision,
     String? endedReason,
     bool clearError = false,
@@ -212,6 +282,7 @@ class CallState {
         errorCode: clearError ? null : (errorCode ?? this.errorCode),
         micEnabled: micEnabled ?? this.micEnabled,
         cameraEnabled: cameraEnabled ?? this.cameraEnabled,
+        recordingBusy: recordingBusy ?? this.recordingBusy,
         revision: revision ?? this.revision,
         endedReason: endedReason ?? this.endedReason,
       );
