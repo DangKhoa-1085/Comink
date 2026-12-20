@@ -265,4 +265,72 @@ public class PostServiceTests : IntegrationTestBase
         Assert.Single(strangerView.Value!.Items);
         Assert.Equal("Công khai", strangerView.Value.Items[0].Content);
     }
+
+    [Fact]
+    public async Task React_SwitchType_UpdatesReactionWithoutDoubleCounting()
+    {
+        var (db, a, b) = await CreateFriendPairAsync();
+        var posts = new PostService(db);
+        var likes = new LikeService(db);
+        var post = await posts.CreateAsync(a.Id, new CreatePostRequest("Bài cảm xúc", "Public", null, null));
+
+        var first = await likes.ReactAsync(b.Id, post.Value!.Id, "Haha");
+        Assert.True(first.Succeeded);
+
+        var switched = await likes.ReactAsync(b.Id, post.Value.Id, "Love");
+        Assert.True(switched.Succeeded);
+
+        var byB = await posts.GetByIdAsync(b.Id, post.Value.Id);
+        Assert.Equal(1, byB.Value!.LikeCount);
+        Assert.True(byB.Value.LikedByMe);
+        Assert.Equal("Love", byB.Value.MyReaction);
+        Assert.NotNull(byB.Value.ReactionSummary);
+        var summary = Assert.Single(byB.Value.ReactionSummary!);
+        Assert.Equal("Love", summary.Type);
+        Assert.Equal(1, summary.Count);
+
+        var invalid = await likes.ReactAsync(b.Id, post.Value.Id, "Unknown");
+        Assert.False(invalid.Succeeded);
+        Assert.Equal(ErrorCodes.ValidationFailed, invalid.ErrorCode);
+    }
+
+    [Fact]
+    public async Task GetReactions_SupportsTabsCursorAndRelationshipState()
+    {
+        var (db, a, b) = await CreateFriendPairAsync();
+        var stranger = await AddStrangerAsync(db);
+        var posts = new PostService(db);
+        var likes = new LikeService(db);
+        var post = await posts.CreateAsync(a.Id, new CreatePostRequest("Công khai nhiều cảm xúc", "Public", null, null));
+
+        await likes.ReactAsync(a.Id, post.Value!.Id, "Like");
+        await likes.ReactAsync(b.Id, post.Value.Id, "Haha");
+        await likes.ReactAsync(stranger.Id, post.Value.Id, "Haha");
+
+        var allPage1 = await likes.GetReactionsAsync(a.Id, post.Value.Id, null, null, 2);
+        Assert.True(allPage1.Succeeded);
+        Assert.Equal(3, allPage1.Value!.TotalCount);
+        Assert.Equal("Haha", allPage1.Value.Counts[0].Type);
+        Assert.Equal(2, allPage1.Value.Counts[0].Count);
+        Assert.Equal("Like", allPage1.Value.Counts[1].Type);
+        Assert.Equal(1, allPage1.Value.Counts[1].Count);
+        Assert.True(allPage1.Value.HasMore);
+        Assert.NotNull(allPage1.Value.NextCursor);
+
+        var allPage2 = await likes.GetReactionsAsync(a.Id, post.Value.Id, null, allPage1.Value.NextCursor, 2);
+        Assert.Single(allPage2.Value!.Items);
+
+        var hahaOnly = await likes.GetReactionsAsync(a.Id, post.Value.Id, "Haha", null, 20);
+        Assert.Equal(2, hahaOnly.Value!.Items.Count);
+        var strangerRow = hahaOnly.Value.Items.Single(i => i.User.Id == stranger.Id);
+        Assert.Equal(FriendshipRelation.None, strangerRow.User.Relationship.Friendship);
+
+        var friendRow = hahaOnly.Value.Items.Single(i => i.User.Id == b.Id);
+        Assert.Equal(FriendshipRelation.Friends, friendRow.User.Relationship.Friendship);
+
+        var privatePost = await posts.CreateAsync(a.Id, new CreatePostRequest("Riêng tư", "OnlyMe", null, null));
+        var forbidden = await likes.GetReactionsAsync(stranger.Id, privatePost.Value!.Id, null, null, 20);
+        Assert.False(forbidden.Succeeded);
+        Assert.Equal(ErrorCodes.PostNotFound, forbidden.ErrorCode);
+    }
 }

@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, Flag, Globe2, Lock, MessageCircle, MoreHorizontal, Pencil, Play, Repeat2, Share2, ThumbsUp, Trash2, Users } from 'lucide-react'
+import { Download, Flag, Forward, Globe2, Lock, MessageCircle, MoreHorizontal, Pencil, Play, ThumbsUp, Trash2, Users } from 'lucide-react'
 import { commentsApi } from '../../api/comments'
 import { postsApi } from '../../api/posts'
-import type { Comment, MediaItem, Post, Visibility } from '../../api/types'
+import type { Comment, MediaItem, Post, PostReactionType, Visibility } from '../../api/types'
 import { useAuthStore } from '../../stores/authStore'
 import { ReportModal } from './ReportModal'
+import { PostReactionsModal } from './PostReactionsModal'
+import { formatCompactCount, POST_REACTION_MAP, POST_REACTIONS } from './postReactions'
 import { Button } from '../ui/Button'
 import { Alert, Spinner } from '../ui/Feedback'
 import { Avatar } from './Avatar'
@@ -31,12 +33,41 @@ export function PostCard({ post, onChange }: { post: Post; onChange: () => void 
   const { t, i18n } = useTranslation()
   const queryClient = useQueryClient()
   const [showComments, setShowComments] = useState(false)
+  const [showReactionsModal, setShowReactionsModal] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [reportingPost, setReportingPost] = useState(false)
   const [draft, setDraft] = useState(post.content ?? '')
   const [draftVisibility, setDraftVisibility] = useState<Visibility>(post.visibility)
   const menuRef = useRef<HTMLDivElement | null>(null)
+  const pickerCloseTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (pickerCloseTimerRef.current !== null) {
+        window.clearTimeout(pickerCloseTimerRef.current)
+      }
+    }
+  }, [])
+
+  const openPicker = () => {
+    if (pickerCloseTimerRef.current !== null) {
+      window.clearTimeout(pickerCloseTimerRef.current)
+      pickerCloseTimerRef.current = null
+    }
+    setPickerOpen(true)
+  }
+
+  const scheduleClosePicker = () => {
+    if (pickerCloseTimerRef.current !== null) {
+      window.clearTimeout(pickerCloseTimerRef.current)
+    }
+    pickerCloseTimerRef.current = window.setTimeout(() => {
+      setPickerOpen(false)
+      pickerCloseTimerRef.current = null
+    }, 180)
+  }
 
   useEffect(() => {
     if (!menuOpen) {
@@ -74,9 +105,28 @@ export function PostCard({ post, onChange }: { post: Post; onChange: () => void 
     },
   })
 
-  const likeMutation = useMutation({
-    mutationFn: () => (post.likedByMe ? postsApi.unlike(post.id) : postsApi.like(post.id)),
-    onSuccess: onChange,
+  const activeReaction: PostReactionType | null =
+    post.myReaction ?? (post.likedByMe ? 'Like' : null)
+  const topReactions =
+    post.reactionSummary && post.reactionSummary.length > 0
+      ? post.reactionSummary.slice(0, 3)
+      : post.likeCount > 0
+        ? [{ type: 'Like' as PostReactionType, count: post.likeCount }]
+        : []
+
+  const reactMutation = useMutation({
+    mutationFn: (targetType?: PostReactionType) => {
+      if (targetType) {
+        return activeReaction === targetType
+          ? postsApi.unlike(post.id)
+          : postsApi.like(post.id, targetType)
+      }
+      return activeReaction ? postsApi.unlike(post.id) : postsApi.like(post.id, 'Like')
+    },
+    onSuccess: () => {
+      setPickerOpen(false)
+      onChange()
+    },
     onError: (error) => {
       const code = error instanceof ApiError ? error.code : 'INTERNAL_ERROR'
       toast.error(translateErrorCode(t, code))
@@ -280,20 +330,60 @@ export function PostCard({ post, onChange }: { post: Post; onChange: () => void 
       )}
 
       <footer className="flex items-center gap-1 border-t border-slate-100 pt-2 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => likeMutation.mutate()}
-          disabled={likeMutation.isPending}
-          className={post.likedByMe ? 'bg-sky-50 text-sky-600 dark:bg-sky-500/15 dark:text-sky-300' : undefined}
+        <div
+          className="relative"
+          onMouseEnter={openPicker}
+          onMouseLeave={scheduleClosePicker}
         >
-          <ThumbsUp className="h-4 w-4" />
-          {post.likeCount}
-        </Button>
+          {pickerOpen && (
+            <div
+              role="menu"
+              aria-label={t('social.reactions_title')}
+              onMouseEnter={openPicker}
+              onMouseLeave={scheduleClosePicker}
+              className="absolute bottom-full left-0 z-30 mb-1.5 flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-1.5 shadow-xl dark:border-slate-700 dark:bg-[#1E2330]"
+            >
+              {POST_REACTIONS.map((item) => {
+                const isSelected = activeReaction === item.type
+                return (
+                  <button
+                    key={item.type}
+                    type="button"
+                    role="menuitem"
+                    disabled={reactMutation.isPending}
+                    onClick={() => reactMutation.mutate(item.type)}
+                    title={t(item.labelKey)}
+                    aria-label={t(item.labelKey)}
+                    className={`flex h-9 w-9 items-center justify-center rounded-full text-xl leading-none transition-transform duration-150 hover:-translate-y-1 hover:scale-125 ${
+                      isSelected ? 'bg-slate-100 ring-2 ring-sky-400 dark:bg-white/10' : ''
+                    }`}
+                  >
+                    {item.emoji}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => reactMutation.mutate(undefined)}
+            disabled={reactMutation.isPending}
+            className={activeReaction ? POST_REACTION_MAP[activeReaction].buttonActiveClass : undefined}
+          >
+            {activeReaction && activeReaction !== 'Like' ? (
+              <span className="text-sm leading-none">{POST_REACTION_MAP[activeReaction].emoji}</span>
+            ) : (
+              <ThumbsUp className="h-4 w-4" />
+            )}
+            <span>{formatCompactCount(post.likeCount, i18n.language)}</span>
+          </Button>
+        </div>
 
         <Button variant="ghost" size="sm" onClick={() => setShowComments((value) => !value)}>
           <MessageCircle className="h-4 w-4" />
-          {post.commentCount}
+          <span>{formatCompactCount(post.commentCount, i18n.language)}</span>
         </Button>
 
         <Button
@@ -306,15 +396,49 @@ export function PostCard({ post, onChange }: { post: Post; onChange: () => void 
           }}
           disabled={shareMutation.isPending}
         >
-          <Repeat2 className="h-4 w-4" />
-          {post.shareCount}
+          <Forward className="h-4 w-4" />
+          <span>{formatCompactCount(post.shareCount, i18n.language)}</span>
         </Button>
 
-        <span className="ml-auto flex items-center gap-1">
-          <Share2 className="h-3 w-3" />
-          {t(`social.visibility_${post.visibility.toLowerCase()}`)}
-        </span>
+        {topReactions.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => setShowReactionsModal(true)}
+            aria-label={t('social.reactions_view_list')}
+            title={t('social.reactions_view_list')}
+            className="ml-auto flex items-center rounded-full px-1.5 py-1 transition-colors hover:bg-slate-100 dark:hover:bg-white/10"
+          >
+            <span className="flex items-center -space-x-1.5">
+              {topReactions.map((entry, idx) => {
+                const meta = POST_REACTION_MAP[entry.type]
+                return (
+                  <span
+                    key={entry.type}
+                    style={{ zIndex: topReactions.length - idx }}
+                    className={`flex h-5 w-5 items-center justify-center rounded-full text-[11px] leading-none ring-2 ring-white dark:ring-[#121826] ${meta.badgeBgClass}`}
+                  >
+                    {meta.emoji}
+                  </span>
+                )
+              })}
+            </span>
+          </button>
+        ) : (
+          <span className="ml-auto flex items-center gap-1">
+            <VisibilityIcon className="h-3 w-3" />
+            {t(`social.visibility_${post.visibility.toLowerCase()}`)}
+          </span>
+        )}
       </footer>
+
+      {showReactionsModal && (
+        <PostReactionsModal
+          postId={post.id}
+          initialCounts={post.reactionSummary}
+          initialTotal={post.likeCount}
+          onClose={() => setShowReactionsModal(false)}
+        />
+      )}
 
       {showComments && (
         <CommentSection

@@ -23,6 +23,7 @@ import '../../ai/data/ai_service.dart';
 import '../../auth/data/session_controller.dart';
 import '../../calls/data/call_controller.dart';
 import '../../calls/domain/call_format.dart';
+import '../../calls/presentation/call_recordings_sheet.dart';
 import '../../feed/data/feed_providers.dart';
 import '../../friends/data/friends_providers.dart';
 import '../../friends/presentation/block_user_dialog.dart';
@@ -2620,23 +2621,75 @@ class _MessageBubble extends ConsumerWidget {
                     ],
                     if (message.content != null)
                       message.type == 'Call'
-                          ? Row(
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
-                                  message.content!.startsWith('call:Video:')
-                                      ? Icons.videocam
-                                      : Icons.call,
-                                  size: 16,
-                                  color: textColor,
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      message.content!.startsWith('call:Video:')
+                                          ? Icons.videocam
+                                          : Icons.call,
+                                      size: 16,
+                                      color: textColor,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        formatCallMessage(message.content, l10n),
+                                        style: TextStyle(color: textColor, fontSize: 15),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(width: 6),
-                                Flexible(
-                                  child: Text(
-                                    formatCallMessage(message.content, l10n),
-                                    style: TextStyle(color: textColor, fontSize: 15),
+                                if (message.callId != null &&
+                                    message.callId!.isNotEmpty &&
+                                    message.content!.endsWith(':Completed'))
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 6),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(999),
+                                      onTap: () => unawaited(
+                                        showCallRecordingsSheet(
+                                          context,
+                                          callId: message.callId!,
+                                        ),
+                                      ),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: isMine
+                                              ? Colors.white.withValues(alpha: 0.16)
+                                              : colors.surfaceContainerHighest,
+                                          borderRadius: BorderRadius.circular(999),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              Icons.graphic_eq_rounded,
+                                              size: 14,
+                                              color: textColor,
+                                            ),
+                                            const SizedBox(width: 5),
+                                            Text(
+                                              l10n.t('call_recordings_button'),
+                                              style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w600,
+                                                color: textColor,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
                                   ),
-                                ),
                               ],
                             )
                           : _EncryptedMessageText(

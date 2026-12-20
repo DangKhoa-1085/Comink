@@ -481,7 +481,7 @@ Vì bảng `follows` không có cột id riêng, con trỏ phân trang dùng `(c
 
 Request tạo bài: `{ "content": "...", "visibility": "Friends", "mediaIds": ["uuid"], "sharedPostId": null }`.
 
-`PostDto`: `{ id, author: UserSummaryDto, content, visibility, media: [{id,url,thumbnailUrl,width,height}], sharedPost: PostDto|null, likeCount, commentCount, shareCount, likedByMe, isMine, createdAt, updatedAt }`
+`PostDto`: `{ id, author: UserSummaryDto, content, visibility, media: [{id,url,thumbnailUrl,width,height}], sharedPost: PostDto|null, likeCount, commentCount, shareCount, likedByMe, myReaction, reactionSummary: [{type,count}], isMine, createdAt, updatedAt }`
 
 Quy tắc đã cài đặt:
 
@@ -493,15 +493,19 @@ Quy tắc đã cài đặt:
 
 Bài không có quyền xem → **`404 POST_NOT_FOUND`** (không dùng 403 để không tiết lộ sự tồn tại). Quy tắc xem: `Public` — mọi người; `Friends` — bạn bè hoặc tác giả; `OnlyMe` — chỉ tác giả; `Hidden`/đã xóa coi như không tồn tại.
 
-### 7.5. Thích và bình luận — ✅ đã cài đặt
+### 7.5. Cảm xúc bài viết và bình luận — ✅ đã cài đặt
 
 | Method | Đường dẫn | Mục đích |
 |---|---|---|
-| `POST` / `DELETE` | `/api/posts/{id}/likes` | Thích / bỏ thích → `204` (idempotent, cập nhật `like_count`) |
+| `POST` | `/api/posts/{id}/likes` | Thả hoặc đổi cảm xúc bài viết → `204` (idempotent; body tùy chọn `{ "reactionType": "Like\|Love\|Haha\|Wow\|Sad\|Angry" }` hoặc query `?type=`; bỏ trống mặc định `Like`; đổi cảm xúc không tăng trùng `like_count`) |
+| `DELETE` | `/api/posts/{id}/likes` | Gỡ cảm xúc / bỏ thích → `204` (idempotent, giảm `like_count`) |
+| `GET` | `/api/posts/{id}/reactions?type=&cursor=&limit=` | Danh sách người đã thả cảm xúc kèm tổng hợp từng tab (`counts`), phân trang con trỏ `(created_at, user_id)` và `user.relationship` để hiển thị nút **Thêm bạn bè** |
 | `POST` | `/api/posts/{id}/comments` | Tạo bình luận / trả lời → `201` `CommentDto` |
 | `GET` | `/api/posts/{id}/comments` | Bình luận gốc (thứ tự **cũ trước**) |
 | `GET` | `/api/comments/{id}/replies` | Các trả lời (thứ tự cũ trước) |
 | `PATCH` / `DELETE` | `/api/comments/{id}` | Sửa (chỉ tác giả) / xóa mềm (tác giả **hoặc** chủ bài) |
+
+`PostReactionsResponse`: `{ totalCount, counts: [{ type, count }], items: [{ user: UserSummaryDto, reactionType, createdAt }], nextCursor, hasMore }`
 
 `CommentDto`: `{ id, postId, parentCommentId, author: UserSummaryDto, content, replyCount, createdAt, updatedAt }`
 

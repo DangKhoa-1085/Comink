@@ -1,4 +1,5 @@
 // Endpoint bài viết, bảng tin và thích — /api/posts, /api/feed (docs/05_api_contract.md mục 7.4–7.5).
+using System.Text.Json;
 using Comink.Api.Common;
 using Comink.Application.Common;
 using Comink.Application.Social.Abstractions;
@@ -39,11 +40,18 @@ public static class PostEndpoints
         posts.MapPost("/{id:guid}/likes", LikeAsync)
             .WithName("LikePost")
             .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         posts.MapDelete("/{id:guid}/likes", UnlikeAsync)
             .WithName("UnlikePost")
             .Produces(StatusCodes.Status204NoContent);
+
+        posts.MapGet("/{id:guid}/reactions", GetReactionsAsync)
+            .WithName("GetPostReactions")
+            .Produces<PostReactionsResponse>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound);
 
         var feed = app.MapGroup("/api/feed")
             .WithTags("Posts")
@@ -149,7 +157,8 @@ public static class PostEndpoints
         Guid id,
         ILikeService likeService,
         HttpContext httpContext,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string? type = null)
     {
         var userId = CurrentUser.GetUserId(httpContext.User);
         if (userId is null)
@@ -157,7 +166,24 @@ public static class PostEndpoints
             return ApiResults.Problem(ErrorCodes.Unauthorized);
         }
 
-        var result = await likeService.LikeAsync(userId.Value, id, cancellationToken);
+        // Hỗ trợ cả body JSON tùy chọn ({ reactionType }) lẫn query `?type=`,
+        // đồng thời vẫn chấp nhận request rỗng từ client cũ (mặc định Like).
+        var reactionType = type;
+        if (string.IsNullOrWhiteSpace(reactionType) &&
+            (httpContext.Request.ContentLength > 0 || httpContext.Request.Headers.TransferEncoding.Count > 0))
+        {
+            try
+            {
+                var body = await httpContext.Request.ReadFromJsonAsync<ReactPostRequest>(cancellationToken);
+                reactionType = body?.ReactionType;
+            }
+            catch (JsonException)
+            {
+                return ApiResults.Problem(ErrorCodes.ValidationFailed);
+            }
+        }
+
+        var result = await likeService.ReactAsync(userId.Value, id, reactionType, cancellationToken);
         return ApiResults.FromResult(result, _ => Results.NoContent());
     }
 
@@ -175,6 +201,27 @@ public static class PostEndpoints
 
         var result = await likeService.UnlikeAsync(userId.Value, id, cancellationToken);
         return ApiResults.FromResult(result, _ => Results.NoContent());
+    }
+
+    private static async Task<IResult> GetReactionsAsync(
+        Guid id,
+        ILikeService likeService,
+        HttpContext httpContext,
+        CancellationToken cancellationToken,
+        string? type = null,
+        string? cursor = null,
+        int? limit = null)
+    {
+        var userId = CurrentUser.GetUserId(httpContext.User);
+        if (userId is null)
+        {
+            return ApiResults.Problem(ErrorCodes.Unauthorized);
+        }
+
+        var result = await likeService.GetReactionsAsync(
+            userId.Value, id, type, cursor, SocialPaging.Normalize(limit), cancellationToken);
+
+        return ApiResults.FromResult(result, response => Results.Ok(response));
     }
 
     private static async Task<IResult> GetFeedAsync(

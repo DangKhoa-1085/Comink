@@ -412,6 +412,7 @@ class ChatMessage {
     this.deletedAt,
     this.reactions = const [],
     this.isEncrypted = false,
+    this.callId,
   });
 
   final String id;
@@ -430,6 +431,7 @@ class ChatMessage {
   final DateTime? deletedAt;
   final List<ChatReaction> reactions;
   final bool isEncrypted;
+  final String? callId;
 
   bool get isDeleted => deletedAt != null;
 
@@ -461,6 +463,7 @@ class ChatMessage {
             .map((item) => ChatReaction.fromJson(item.cast<String, dynamic>()))
             .toList(growable: false),
         isEncrypted: json['isEncrypted'] == true,
+        callId: json['callId']?.toString(),
       );
 }
 

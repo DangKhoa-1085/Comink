@@ -483,7 +483,12 @@ Khi chặn, backend xóa `friendships` và `follows` giữa hai người trong c
 |---|---|---|
 | `post_id` | uuid | PK (1), FK→posts `CASCADE` |
 | `user_id` | uuid | PK (2), FK→users `CASCADE` |
+| `reaction_type` | varchar(16) | NN, mặc định `Like`. `CHECK (reaction_type IN ('Like', 'Love', 'Haha', 'Wow', 'Sad', 'Angry'))` |
 | `created_at` | timestamptz | NN |
+
+Chỉ mục bổ sung:
+- `ix_post_likes_post_id_created_at_user_id` trên `(post_id, created_at DESC, user_id DESC)` — phục vụ tab **Tất cả** trong popup người thả cảm xúc.
+- `ix_post_likes_post_id_reaction_type_created_at_user_id` trên `(post_id, reaction_type, created_at DESC, user_id DESC)` — phục vụ lọc theo từng loại cảm xúc.
 
 #### `hashtags` **[NC]** và `post_hashtags` **[NC]**
 

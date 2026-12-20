@@ -48,6 +48,7 @@ class CallScreen extends ConsumerWidget {
               state: state,
               onToggleMic: controller.toggleMicrophone,
               onToggleCamera: controller.toggleCamera,
+              onToggleRecording: controller.toggleRecording,
               onEnd: controller.end,
             ),
         },
@@ -133,12 +134,14 @@ class _ActiveView extends ConsumerWidget {
     required this.state,
     required this.onToggleMic,
     required this.onToggleCamera,
+    required this.onToggleRecording,
     required this.onEnd,
   });
 
   final CallState state;
   final Future<void> Function() onToggleMic;
   final Future<void> Function() onToggleCamera;
+  final Future<String?> Function() onToggleRecording;
   final Future<void> Function() onEnd;
 
   @override
@@ -215,6 +218,15 @@ class _ActiveView extends ConsumerWidget {
                     ),
                   ),
                 ),
+              if (call?.activeRecording != null && call!.activeRecording!.isActive)
+                Positioned(
+                  top: 8,
+                  left: 16,
+                  right: 16,
+                  child: Center(
+                    child: _RecordingStatusBanner(recording: call.activeRecording!),
+                  ),
+                ),
             ],
           ),
         ),
@@ -241,6 +253,15 @@ class _ActiveView extends ConsumerWidget {
                     icon: state.cameraEnabled ? Icons.videocam : Icons.videocam_off,
                     active: state.cameraEnabled,
                     onPressed: onToggleCamera,
+                  ),
+                ],
+                if (call != null) ...[
+                  const SizedBox(width: 16),
+                  _RecordingControlButton(
+                    call: call,
+                    busy: state.recordingBusy,
+                    hasRemoteParticipants: remoteParticipants.isNotEmpty,
+                    onToggleRecording: onToggleRecording,
                   ),
                 ],
                 const SizedBox(width: 16),
@@ -524,7 +545,139 @@ class _CallTimerState extends State<_CallTimer> {
   }
 }
 
-class _ControlButton extends StatelessWidget {  const _ControlButton({
+class _RecordingStatusBanner extends StatelessWidget {
+  const _RecordingStatusBanner({required this.recording});
+
+  final CallRecording recording;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final processing = recording.isProcessing;
+    final bgColor = processing
+        ? const Color(0xFFF59E0B).withValues(alpha: 0.22)
+        : const Color(0xFFEF4444).withValues(alpha: 0.24);
+    final borderColor = processing
+        ? const Color(0xFFF59E0B).withValues(alpha: 0.6)
+        : const Color(0xFFEF4444).withValues(alpha: 0.65);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: borderColor),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (processing)
+            const SizedBox(
+              width: 12,
+              height: 12,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Color(0xFFFDE68A),
+              ),
+            )
+          else
+            const Icon(
+              Icons.fiber_manual_record,
+              size: 12,
+              color: Color(0xFFFCA5A5),
+            ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              processing
+                  ? l10n.t('call_recording_processing')
+                  : l10n.t('call_recording_active_by', {
+                      'name': recording.startedByDisplayName,
+                    }),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RecordingControlButton extends StatelessWidget {
+  const _RecordingControlButton({
+    required this.call,
+    required this.busy,
+    required this.hasRemoteParticipants,
+    required this.onToggleRecording,
+  });
+
+  final CallInfo call;
+  final bool busy;
+  final bool hasRemoteParticipants;
+  final Future<String?> Function() onToggleRecording;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final active = call.activeRecording;
+    final isRecording = active != null && active.isRecording;
+    final isProcessing = active != null && active.isProcessing;
+    final canRecord = call.isInProgress || hasRemoteParticipants;
+    final enabled = !busy && !isProcessing && (isRecording || canRecord);
+
+    return Tooltip(
+      message: isRecording
+          ? l10n.t('call_record_stop')
+          : l10n.t('call_record_start'),
+      child: IconButton.filled(
+        onPressed: !enabled
+            ? null
+            : () async {
+                final errorCode = await onToggleRecording();
+                if (errorCode != null && context.mounted) {
+                  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                    SnackBar(content: Text(l10n.error(errorCode))),
+                  );
+                }
+              },
+        style: IconButton.styleFrom(
+          backgroundColor: isRecording
+              ? const Color(0xFFDC2626)
+              : isProcessing
+                  ? const Color(0xFFD97706)
+                  : Colors.white24,
+          disabledBackgroundColor: Colors.white10,
+          foregroundColor: Colors.white,
+          disabledForegroundColor: Colors.white38,
+          padding: const EdgeInsets.all(16),
+        ),
+        icon: busy || isProcessing
+            ? const SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
+              )
+            : Icon(
+                isRecording
+                    ? Icons.stop_rounded
+                    : Icons.radio_button_checked,
+              ),
+      ),
+    );
+  }
+}
+
+class _ControlButton extends StatelessWidget {
+  const _ControlButton({
     required this.icon,
     required this.onPressed,
     this.active = true,

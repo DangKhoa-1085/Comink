@@ -48,19 +48,35 @@ public interface IPostService
         CancellationToken cancellationToken = default);
 }
 
-/// <summary>Nghiệp vụ thích bài viết.</summary>
+/// <summary>Nghiệp vụ thích và thả cảm xúc bài viết.</summary>
 public interface ILikeService
 {
-    /// <summary>Thích bài (idempotent).</summary>
+    /// <summary>Thích bài với cảm xúc mặc định Like (idempotent).</summary>
     Task<OperationResult<bool>> LikeAsync(
         Guid currentUserId,
         Guid postId,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Bỏ thích (idempotent).</summary>
+    /// <summary>Thả hoặc đổi loại cảm xúc trên bài viết (idempotent theo từng cặp người–bài).</summary>
+    Task<OperationResult<bool>> ReactAsync(
+        Guid currentUserId,
+        Guid postId,
+        string? reactionType,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Bỏ thích / gỡ cảm xúc (idempotent).</summary>
     Task<OperationResult<bool>> UnlikeAsync(
         Guid currentUserId,
         Guid postId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Danh sách người đã thả cảm xúc trên bài viết, có lọc theo loại và phân trang con trỏ.</summary>
+    Task<OperationResult<PostReactionsResponse>> GetReactionsAsync(
+        Guid currentUserId,
+        Guid postId,
+        string? reactionType,
+        string? cursor,
+        int limit,
         CancellationToken cancellationToken = default);
 }
 

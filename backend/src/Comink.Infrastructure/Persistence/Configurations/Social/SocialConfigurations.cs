@@ -194,11 +194,22 @@ public class PostLikeConfiguration : IEntityTypeConfiguration<PostLike>
 {
     public void Configure(EntityTypeBuilder<PostLike> builder)
     {
-        builder.ToTable("post_likes");
+        builder.ToTable("post_likes", t =>
+        {
+            t.HasCheckConstraint(
+                "ck_post_likes_reaction_type",
+                "reaction_type IN ('Like', 'Love', 'Haha', 'Wow', 'Sad', 'Angry')");
+        });
 
         // Khóa chính kép cũng chính là chỉ mục tra cứu theo (post_id, user_id):
         // chỉ mục riêng trên post_id là dư thừa nên bỏ.
         builder.HasKey(l => new { l.PostId, l.UserId });
+
+        builder.Property(l => l.ReactionType)
+            .HasConversion<string>()
+            .HasMaxLength(16)
+            .IsRequired()
+            .HasDefaultValue(PostReactionType.Like);
 
         builder.Property(l => l.CreatedAt).IsRequired();
 
@@ -211,6 +222,13 @@ public class PostLikeConfiguration : IEntityTypeConfiguration<PostLike>
             .WithMany()
             .HasForeignKey(l => l.UserId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        // Chỉ mục phục vụ tab "Tất cả" và lọc theo từng loại cảm xúc trong popup.
+        builder.HasIndex(l => new { l.PostId, l.CreatedAt, l.UserId })
+            .IsDescending(false, true, true);
+
+        builder.HasIndex(l => new { l.PostId, l.ReactionType, l.CreatedAt, l.UserId })
+            .IsDescending(false, false, true, true);
     }
 }
 

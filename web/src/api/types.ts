@@ -216,6 +216,31 @@ export interface MediaItem {
   durationSeconds?: number | null
 }
 
+/** Loại cảm xúc thả trên bài viết. */
+export type PostReactionType = 'Like' | 'Love' | 'Haha' | 'Wow' | 'Sad' | 'Angry'
+
+/** Tổng số lượt theo từng loại cảm xúc. */
+export interface PostReactionCount {
+  type: PostReactionType
+  count: number
+}
+
+/** Một dòng người dùng trong danh sách cảm xúc bài viết. */
+export interface PostReactionItem {
+  user: UserSummary
+  reactionType: PostReactionType
+  createdAt: string
+}
+
+/** Phản hồi phân trang người thả cảm xúc bài viết. */
+export interface PostReactionsResponse {
+  totalCount: number
+  counts: PostReactionCount[]
+  items: PostReactionItem[]
+  nextCursor: string | null
+  hasMore: boolean
+}
+
 /** Bài viết. */
 export interface Post {
   id: string
@@ -228,6 +253,8 @@ export interface Post {
   commentCount: number
   shareCount: number
   likedByMe: boolean
+  myReaction?: PostReactionType | null
+  reactionSummary?: PostReactionCount[]
   isMine: boolean
   createdAt: string
   updatedAt: string | null
