@@ -22,6 +22,7 @@ import '../../reports/report_sheet.dart';
 import '../data/feed_providers.dart';
 import '../domain/post.dart';
 import 'comments_sheet.dart';
+import 'post_reactions_widgets.dart';
 
 /// Tab Bảng tin: bài của bạn bè/người theo dõi, đăng bài, thích.
 class FeedPage extends ConsumerStatefulWidget {
@@ -361,29 +362,55 @@ class _PostCard extends ConsumerWidget {
             ],
             const SizedBox(height: 8),
             Divider(color: colors.outlineVariant.withValues(alpha: 0.5), height: 16),
-            Row(
-              children: [
-                _ActionButton(
-                  icon: post.likedByMe ? Icons.thumb_up : Icons.thumb_up_outlined,
-                  label: post.likeCount > 0 ? '${post.likeCount}' : l10n.t('feed_like'),
-                  active: post.likedByMe,
-                  onTap: () => _toggleLike(context, ref),
-                ),
-                const SizedBox(width: 8),
-                _ActionButton(
-                  icon: Icons.mode_comment_outlined,
-                  label: post.commentCount > 0
-                      ? '${post.commentCount}'
-                      : l10n.t('feed_comment'),
-                  onTap: () => _showComments(context),
-                ),
-                const SizedBox(width: 8),
-                _ActionButton(
-                  icon: Icons.share_outlined,
-                  label: post.shareCount > 0 ? '${post.shareCount}' : l10n.t('feed_share'),
-                  onTap: () => _confirmShare(context, ref),
-                ),
-              ],
+            Builder(
+              builder: (context) {
+                final lang = l10n.locale.languageCode;
+                final active = post.activeReaction;
+                final meta = active != null ? postReactionMeta(active) : null;
+                return Row(
+                  children: [
+                    _ActionButton(
+                      icon: active != null ? Icons.thumb_up : Icons.thumb_up_outlined,
+                      customIcon: active != null && active != 'Like'
+                          ? Text(meta!.emoji, style: const TextStyle(fontSize: 16, height: 1))
+                          : null,
+                      activeColor: meta?.activeTextColor,
+                      label: post.likeCount > 0
+                          ? formatCompactCount(post.likeCount, lang)
+                          : l10n.t('feed_like'),
+                      active: active != null,
+                      onTap: () => _toggleLike(context, ref),
+                      onLongPress: () => _pickReaction(context, ref),
+                    ),
+                    const SizedBox(width: 4),
+                    _ActionButton(
+                      icon: Icons.mode_comment_outlined,
+                      label: post.commentCount > 0
+                          ? formatCompactCount(post.commentCount, lang)
+                          : l10n.t('feed_comment'),
+                      onTap: () => _showComments(context),
+                    ),
+                    const SizedBox(width: 4),
+                    _ActionButton(
+                      icon: Icons.forward_outlined,
+                      label: post.shareCount > 0
+                          ? formatCompactCount(post.shareCount, lang)
+                          : l10n.t('feed_share'),
+                      onTap: () => _confirmShare(context, ref),
+                    ),
+                    if (post.likeCount > 0)
+                      PostReactionSummaryBadge(
+                        post: post,
+                        onTap: () => showPostReactionsSheet(
+                          context,
+                          postId: post.id,
+                          initialCounts: post.reactionSummary,
+                          initialTotal: post.likeCount,
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
           ],
         ),
@@ -392,14 +419,32 @@ class _PostCard extends ConsumerWidget {
   }
 
   Future<void> _toggleLike(BuildContext context, WidgetRef ref) async {
+    await _react(context, ref, post.activeReaction != null ? null : 'Like');
+  }
+
+  Future<void> _pickReaction(BuildContext context, WidgetRef ref) async {
+    final chosen = await showPostReactionPicker(
+      context,
+      activeReaction: post.activeReaction,
+    );
+    if (chosen == null || !context.mounted) {
+      return;
+    }
+    await _react(context, ref, chosen == post.activeReaction ? null : chosen);
+  }
+
+  Future<void> _react(BuildContext context, WidgetRef ref, String? reactionType) async {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final api = ref.read(apiClientProvider);
     try {
-      if (post.likedByMe) {
+      if (reactionType == null) {
         await api.delete('/api/posts/${post.id}/likes');
       } else {
-        await api.post('/api/posts/${post.id}/likes');
+        await api.post(
+          '/api/posts/${post.id}/likes',
+          data: {'reactionType': reactionType},
+        );
       }
       ref.invalidate(feedProvider);
     } on ApiException catch (error) {
@@ -571,34 +616,46 @@ class _ActionButton extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.onLongPress,
+    this.customIcon,
+    this.activeColor,
     this.active = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final Widget? customIcon;
+  final Color? activeColor;
   final bool active;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final foreground = active ? (activeColor ?? colors.primary) : colors.onSurfaceVariant;
     return Expanded(
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 18, color: active ? colors.primary : colors.onSurfaceVariant),
+              customIcon ?? Icon(icon, size: 18, color: foreground),
               const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                  color: active ? colors.primary : colors.onSurfaceVariant,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                    color: foreground,
+                  ),
                 ),
               ),
             ],
