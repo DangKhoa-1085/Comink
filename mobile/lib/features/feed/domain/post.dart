@@ -1,3 +1,72 @@
+import '../../friends/domain/friends_models.dart';
+
+/// Tổng số lượt theo từng loại cảm xúc của bài viết.
+class PostReactionCount {
+  const PostReactionCount({required this.type, required this.count});
+
+  final String type;
+  final int count;
+
+  factory PostReactionCount.fromJson(Map<String, dynamic> json) => PostReactionCount(
+        type: (json['type'] ?? 'Like').toString(),
+        count: Post._intValue(json['count']),
+      );
+}
+
+/// Một người dùng đã thả cảm xúc trên bài viết kèm trạng thái quan hệ.
+class PostReactionItem {
+  const PostReactionItem({
+    required this.user,
+    required this.reactionType,
+    required this.createdAt,
+  });
+
+  final UserSummary user;
+  final String reactionType;
+  final DateTime createdAt;
+
+  factory PostReactionItem.fromJson(Map<String, dynamic> json) => PostReactionItem(
+        user: UserSummary.fromJson(
+          (json['user'] as Map?)?.cast<String, dynamic>() ?? const {},
+        ),
+        reactionType: (json['reactionType'] ?? 'Like').toString(),
+        createdAt:
+            DateTime.tryParse((json['createdAt'] ?? '').toString())?.toLocal() ??
+                DateTime.now(),
+      );
+}
+
+/// Phản hồi danh sách người thả cảm xúc bài viết (có phân trang con trỏ).
+class PostReactionsPage {
+  const PostReactionsPage({
+    required this.totalCount,
+    required this.counts,
+    required this.items,
+    required this.nextCursor,
+    required this.hasMore,
+  });
+
+  final int totalCount;
+  final List<PostReactionCount> counts;
+  final List<PostReactionItem> items;
+  final String? nextCursor;
+  final bool hasMore;
+
+  factory PostReactionsPage.fromJson(Map<String, dynamic> json) => PostReactionsPage(
+        totalCount: Post._intValue(json['totalCount']),
+        counts: (json['counts'] as List<dynamic>? ?? const [])
+            .whereType<Map>()
+            .map((item) => PostReactionCount.fromJson(item.cast<String, dynamic>()))
+            .toList(growable: false),
+        items: (json['items'] as List<dynamic>? ?? const [])
+            .whereType<Map>()
+            .map((item) => PostReactionItem.fromJson(item.cast<String, dynamic>()))
+            .toList(growable: false),
+        nextCursor: json['nextCursor']?.toString(),
+        hasMore: json['hasMore'] == true,
+      );
+}
+
 /// Người dùng rút gọn trong bài viết/bình luận.
 class PostAuthor {
   const PostAuthor({
@@ -88,6 +157,8 @@ class Post {
     required this.likedByMe,
     required this.isMine,
     required this.createdAt,
+    this.myReaction,
+    this.reactionSummary = const [],
     this.content,
     this.sharedPost,
   });
@@ -102,11 +173,23 @@ class Post {
   final int commentCount;
   final int shareCount;
   final bool likedByMe;
+  final String? myReaction;
+  final List<PostReactionCount> reactionSummary;
   final bool isMine;
   final DateTime createdAt;
 
+  /// Cảm xúc hiện tại của người xem; tương thích ngược khi backend cũ chỉ trả `likedByMe`.
+  String? get activeReaction {
+    final normalized = myReaction?.trim();
+    if (normalized != null && normalized.isNotEmpty) {
+      return normalized;
+    }
+    return likedByMe ? 'Like' : null;
+  }
+
   factory Post.fromJson(Map<String, dynamic> json) {
     final mediaJson = json['media'] as List<dynamic>? ?? const [];
+    final summaryJson = json['reactionSummary'] as List<dynamic>? ?? const [];
     final shared = json['sharedPost'];
     return Post(
       id: (json['id'] ?? '').toString(),
@@ -122,6 +205,11 @@ class Post {
       commentCount: _intValue(json['commentCount']),
       shareCount: _intValue(json['shareCount']),
       likedByMe: json['likedByMe'] == true,
+      myReaction: PostAuthor._nullable(json['myReaction']),
+      reactionSummary: summaryJson
+          .whereType<Map>()
+          .map((item) => PostReactionCount.fromJson(item.cast<String, dynamic>()))
+          .toList(growable: false),
       isMine: json['isMine'] == true,
       createdAt: DateTime.tryParse((json['createdAt'] ?? '').toString())?.toLocal() ??
           DateTime.now(),

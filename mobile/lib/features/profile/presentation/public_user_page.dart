@@ -13,6 +13,7 @@ import '../../auth/data/session_controller.dart';
 import '../../feed/data/feed_providers.dart';
 import '../../feed/domain/post.dart';
 import '../../feed/presentation/comments_sheet.dart';
+import '../../feed/presentation/post_reactions_widgets.dart';
 import '../../friends/data/friends_providers.dart';
 import '../../friends/presentation/block_user_dialog.dart';
 import '../../locket/data/locket_providers.dart';
@@ -712,14 +713,42 @@ class _PublicPostCard extends ConsumerWidget {
             const SizedBox(height: 6),
             Row(
               children: [
-                TextButton.icon(
-                  onPressed: () => _toggleLike(context, ref),
-                  icon: Icon(
-                    post.likedByMe ? Icons.thumb_up : Icons.thumb_up_outlined,
-                    size: 17,
-                    color: post.likedByMe ? colors.primary : colors.onSurfaceVariant,
-                  ),
-                  label: Text('${post.likeCount}'),
+                Builder(
+                  builder: (context) {
+                    final l10n = AppLocalizations.of(context);
+                    final active = post.activeReaction;
+                    final meta = active != null ? postReactionMeta(active) : null;
+                    return TextButton.icon(
+                      onPressed: () => _react(context, ref, active != null ? null : 'Like'),
+                      onLongPress: () async {
+                        final chosen = await showPostReactionPicker(
+                          context,
+                          activeReaction: active,
+                        );
+                        if (chosen == null || !context.mounted) {
+                          return;
+                        }
+                        await _react(context, ref, chosen == active ? null : chosen);
+                      },
+                      icon: active != null && active != 'Like'
+                          ? Text(meta!.emoji, style: const TextStyle(fontSize: 15, height: 1))
+                          : Icon(
+                              active != null ? Icons.thumb_up : Icons.thumb_up_outlined,
+                              size: 17,
+                              color: active != null
+                                  ? (meta?.activeTextColor ?? colors.primary)
+                                  : colors.onSurfaceVariant,
+                            ),
+                      label: Text(
+                        formatCompactCount(post.likeCount, l10n.locale.languageCode),
+                        style: TextStyle(
+                          color: active != null
+                              ? (meta?.activeTextColor ?? colors.primary)
+                              : null,
+                        ),
+                      ),
+                    );
+                  },
                 ),
                 TextButton.icon(
                   onPressed: () => showModalBottomSheet<void>(
@@ -729,13 +758,34 @@ class _PublicPostCard extends ConsumerWidget {
                     builder: (_) => CommentsSheet(postId: post.id),
                   ).then((_) => ref.invalidate(userPostsProvider(userId))),
                   icon: const Icon(Icons.mode_comment_outlined, size: 17),
-                  label: Text('${post.commentCount}'),
+                  label: Text(
+                    formatCompactCount(
+                      post.commentCount,
+                      AppLocalizations.of(context).locale.languageCode,
+                    ),
+                  ),
                 ),
                 TextButton.icon(
                   onPressed: null,
-                  icon: const Icon(Icons.share_outlined, size: 17),
-                  label: Text('${post.shareCount}'),
+                  icon: const Icon(Icons.forward_outlined, size: 17),
+                  label: Text(
+                    formatCompactCount(
+                      post.shareCount,
+                      AppLocalizations.of(context).locale.languageCode,
+                    ),
+                  ),
                 ),
+                const Spacer(),
+                if (post.likeCount > 0)
+                  PostReactionSummaryBadge(
+                    post: post,
+                    onTap: () => showPostReactionsSheet(
+                      context,
+                      postId: post.id,
+                      initialCounts: post.reactionSummary,
+                      initialTotal: post.likeCount,
+                    ),
+                  ),
               ],
             ),
           ],
@@ -744,15 +794,18 @@ class _PublicPostCard extends ConsumerWidget {
     );
   }
 
-  Future<void> _toggleLike(BuildContext context, WidgetRef ref) async {
+  Future<void> _react(BuildContext context, WidgetRef ref, String? reactionType) async {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final api = ref.read(apiClientProvider);
     try {
-      if (post.likedByMe) {
+      if (reactionType == null) {
         await api.delete('/api/posts/${post.id}/likes');
       } else {
-        await api.post('/api/posts/${post.id}/likes');
+        await api.post(
+          '/api/posts/${post.id}/likes',
+          data: {'reactionType': reactionType},
+        );
       }
       ref.invalidate(userPostsProvider(userId));
       ref.invalidate(feedProvider);
