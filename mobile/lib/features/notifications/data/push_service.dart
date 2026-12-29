@@ -22,14 +22,8 @@ import 'local_notifications.dart';
 import 'notification_providers.dart';
 import 'notification_reply.dart';
 
-/// Xử lý FCM ở background (không dùng ref/router).
-@pragma('vm:entry-point')
-Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  if (!AppConfig.firebaseConfigured) {
-    return;
-  }
-  await Firebase.initializeApp(
-    options: FirebaseOptions(
+/// Tạo [FirebaseOptions] từ các biến `--dart-define` (dùng chung cho `main` và `PushService`).
+FirebaseOptions buildFirebaseOptions() => FirebaseOptions(
       apiKey: AppConfig.firebaseApiKey,
       appId: AppConfig.firebaseAppId,
       messagingSenderId: AppConfig.firebaseMessagingSenderId,
@@ -37,8 +31,17 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       storageBucket: AppConfig.firebaseStorageBucket.isEmpty
           ? null
           : AppConfig.firebaseStorageBucket,
-    ),
-  );
+    );
+
+/// Xử lý FCM ở background (không dùng ref/router).
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  if (!AppConfig.firebaseConfigured) {
+    return;
+  }
+  if (Firebase.apps.isEmpty) {
+    await Firebase.initializeApp(options: buildFirebaseOptions());
+  }
 
   // Với data-only push cho tin nhắn mới, hiển thị heads-up có nút Trả lời nhanh và âm Mộc Cầm Ấm.
   if (message.data['type'] == 'Message' && message.notification == null) {
@@ -85,17 +88,9 @@ class PushService {
     }
 
     try {
-      await Firebase.initializeApp(
-        options: FirebaseOptions(
-          apiKey: AppConfig.firebaseApiKey,
-          appId: AppConfig.firebaseAppId,
-          messagingSenderId: AppConfig.firebaseMessagingSenderId,
-          projectId: AppConfig.firebaseProjectId,
-          storageBucket: AppConfig.firebaseStorageBucket.isEmpty
-              ? null
-              : AppConfig.firebaseStorageBucket,
-        ),
-      );
+      if (Firebase.apps.isEmpty) {
+        await Firebase.initializeApp(options: buildFirebaseOptions());
+      }
       FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
       final messaging = FirebaseMessaging.instance;
@@ -119,9 +114,6 @@ class PushService {
       if (_token != null) {
         await _register(_token!);
       }
-
-      // Bật thông báo hệ thống cho tin nhắn/lời mời khi app đang mở (foreground).
-      await _localNotifications.initialize(onTap: _onLocalNotificationTap);
 
       _tokenSubscription = messaging.onRegistered.listen((token) async {
         _token = token;
