@@ -1,16 +1,78 @@
 # Comink
 
-Mạng xã hội thu nhỏ hỗ trợ nhắn tin thời gian thực và gọi thoại/video.
+**Comink** là mạng xã hội thu nhỏ dành cho sinh viên và cộng đồng học tập, lấy **nhắn tin thời gian thực và gọi thoại/video** làm trải nghiệm cốt lõi. Dự án gồm **2 nền tảng: Web (React) và Mobile (Flutter Android)** dùng chung **1 Backend (ASP.NET Core .NET 10)** theo kiến trúc Clean Architecture.
 
-> Đồ án chuyên ngành — 2 lập trình viên, 3 tháng.
+> Đồ án chuyên ngành — 3 lập trình viên full-stack, 3 tháng.
 
 ---
 
-## Yêu cầu
+## Tính năng chính
+
+### 1. Tài khoản, quyền riêng tư & bảo mật
+- Đăng ký (kèm xác minh email), đăng nhập JWT ngắn hạn + **Rotating Refresh Token**, quên/đặt lại mật khẩu qua email (Mailpit khi dev, Google Apps Script / Resend khi production).
+- Phân quyền `User` / `Admin`; kiểm tra quyền truy cập và sở hữu tài nguyên ở backend cho cả REST lẫn SignalR (trả `404` cho tài nguyên riêng tư nhằm chống dò ID).
+- **Quản lý phiên đăng nhập theo thiết bị**: xem danh sách phiên, thu hồi từng phiên từ xa, đăng xuất thiết bị khác khi đổi mật khẩu.
+- **Quyền riêng tư (6 thiết lập)**: ai xem hồ sơ, phạm vi mặc định bài viết, ai nhắn tin, ai gọi điện, bật/tắt trạng thái online và đã đọc.
+- **Chặn người dùng 2 chiều**, **Rate Limiting** (ASP.NET Core `FixedWindowRateLimiter`), **chống spam trùng lặp** (Redis) và bộ lọc từ khóa cấm.
+- HTTP Security Headers (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, HSTS).
+
+### 2. Mạng xã hội & Comink Locket
+- Kết bạn hai chiều (gửi, chấp nhận, từ chối, thu hồi, hủy kết bạn) và theo dõi một chiều.
+- Tìm kiếm người dùng hỗ trợ **tiếng Việt không dấu** (`unaccent` + `pg_trgm`).
+- Đăng/sửa/xóa bài viết kèm **ảnh & video** (upload trực tiếp lên Cloudinary bằng chữ ký HMAC từ backend), chọn phạm vi (`Public` / `Friends` / `OnlyMe`), chia sẻ bài viết.
+- **Đa cảm xúc 6 loại (`Like`, `Love`, `Haha`, `Wow`, `Sad`, `Angry`)**: khay chọn cảm xúc (hover trên Web, nhấn giữ trên Mobile), bộ đếm gọn (`2,1K`), cụm biểu tượng xếp chồng và **modal/bottom sheet danh sách người đã thả cảm xúc** (lọc theo từng tab, nút kết bạn).
+- Bình luận và trả lời 1 cấp; phân trang con trỏ `(created_at, id)` trên toàn bộ danh sách.
+- **Comink Locket (24 giờ)**: chia sẻ khoảnh khắc ảnh ngắn hạn tới tất cả hoặc nhóm bạn đã chọn.
+- **Album ảnh cá nhân** và **Kho tệp của tôi** (thống kê dung lượng trên hạn mức `2 GB`/tài khoản).
+
+### 3. Nhắn tin thời gian thực & Mã hóa đầu cuối (E2EE)
+- Chat 1–1 và **chat nhóm (3–10 thành viên)** real-time qua **SignalR (`/hub/chat`)**, chống gửi trùng (`client_message_id`), tự đồng bộ tin bị lỡ khi mất mạng (`after` cursor).
+- Đầy đủ tương tác: trạng thái online/offline, đang nhập, đã gửi/đã đọc, phản hồi, chỉnh sửa, thu hồi, thả cảm xúc, ghim tin nhắn, chuyển tiếp, tìm kiếm trong hội thoại, tắt thông báo, **ẩn hội thoại bằng mã PIN** và âm thanh thông báo tùy chỉnh.
+- **Mã hóa đầu cuối (E2EE)** cho cả tin nhắn 1–1, nhóm và tệp đính kèm (`.cenc`) bằng **ECDH P-256 + HKDF-SHA256 + AES-256-GCM** (khóa riêng bảo vệ bằng mã PIN cá nhân, server không lưu khóa giải mã).
+
+### 4. Gọi thoại/video & Ghi âm 2 chiều
+- Gọi thoại & video 1–1 và gọi nhóm qua **LiveKit + TURN** (hoạt động ổn định giữa 2 mạng khác nhau).
+- Màn hình cuộc gọi đến, tự động hủy sau **30 giây** không nghe máy (timeout phía server), lưu lịch sử & cuộc gọi nhỡ vào đoạn chat.
+- **Ghi âm cuộc gọi 2 chiều phía server (LiveKit RoomComposite Egress)**: 1 người bấm ghi âm sẽ trộn giọng của tất cả thành viên trong phòng thành 1 file `.mp4` (audio-only) lưu lên **Supabase Storage**, đồng bộ trạng thái real-time qua SignalR và Webhook `egress_ended` (xác thực chữ ký JWT + SHA-256), nghe lại & tải xuống ngay trên Web và Mobile.
+
+### 5. Trợ lý Comink AI (Google Gemini)
+- **Bong bóng chat AI** (kéo thả trên Web), lưu đa phiên hội thoại, hiển thị Markdown và công thức toán **KaTeX**.
+- **Đọc tệp đính kèm (≤ 10 MB)**: kiểm tra magic bytes, gửi trực tiếp ảnh/PDF dạng multimodal, trích xuất text từ văn bản/code/DOCX/XLSX (có chặn Zip Bomb).
+- **Hỗ trợ viết bài** (gợi ý/chỉnh caption) và **Tóm tắt hội thoại** (chỉ gửi những tin nhắn mà người yêu cầu có quyền xem).
+- Khóa API chỉ nằm ở backend; áp hạn mức **30 lượt/ngày/tài khoản** (reset UTC) kèm rate limit.
+
+### 6. Trung tâm Quản trị (`/admin`)
+- Dashboard biểu đồ thống kê hoạt động theo ngày.
+- Quản lý tài khoản (khóa/mở khóa tài khoản — khi khóa lập tức thu hồi token và ngắt kết nối SignalR).
+- Quản lý bài viết/bình luận, hàng đợi báo cáo vi phạm, bộ lọc từ khóa kiểm duyệt tự động (gắn cờ/chặn) và **Nhật ký quản trị (`audit_logs`)**.
+
+### 7. Đa nền tảng & trải nghiệm
+- Song ngữ **Việt / Anh** (`i18next` trên Web, `AppLocalizations` trên Mobile — không hard-code chuỗi UI).
+- Hỗ trợ giao diện Sáng / Tối (Light / Dark mode).
+- **Push Notification (FCM HTTP v1)** trên Android cho tin nhắn mới, lời mời kết bạn và cuộc gọi đến — hoạt động cả khi **app đã vuốt tắt**.
+
+---
+
+## Kiến trúc & Công nghệ
+
+- **Backend:** Modular Monolith theo **Clean Architecture** (`Api → Application → Domain` và `Infrastructure → Application → Domain`), tách **8 module**: `Identity`, `Social`, `Messaging`, `Calls`, `Media`, `Admin`, `Notifications`, `Ai`. Dịch vụ bên thứ 3 được trừu tượng hóa qua interface ở `Application` (`IMediaStorage`, `ICallProvider`, `IPushSender`, `IEmailSender`, `IAiProvider`).
+- **Luồng giao tiếp:** REST Minimal API cho thao tác ghi (kèm FluentValidation & RFC 7807 `ProblemDetails`) · SignalR cho đẩy sự kiện real-time · WebRTC SFU (LiveKit) cho media thoại/video.
+- **Database:** PostgreSQL 17, tên `snake_case`, khóa chính **UUIDv7**, `timestamptz` UTC, xóa mềm (`deleted_at`), cursor pagination `(created_at, id)`.
+
+| Tầng | Công nghệ chính |
+|---|---|
+| **Backend** | `.NET 10`, ASP.NET Core Minimal API, SignalR, EF Core 10 + Npgsql (`EFCore.NamingConventions`), Redis (`StackExchange.Redis`), ASP.NET Core Identity + JWT, FluentValidation 12, Serilog 10, xUnit + Testcontainers |
+| **Web** | React 19, TypeScript 6 (`strict`), Vite 8, Tailwind CSS v4, TanStack Query v5, Zustand v5, React Router v7, React Hook Form + Zod, `i18next`, `@microsoft/signalr`, `livekit-client`, `react-markdown` + KaTeX, `oxlint` |
+| **Mobile** | Flutter (Dart 3.13+), Riverpod 3, `dio`, `go_router`, `flutter_secure_storage`, `signalr_netcore`, `livekit_client`, `firebase_core` + `firebase_messaging` + `flutter_local_notifications`, `video_player`, `cryptography` / `pointycastle` |
+| **Hạ tầng & Cloud** | Docker / Docker Compose, **Neon** (PostgreSQL 17), **Railway** (Docker Backend + Redis), **Vercel** (Web), **Cloudinary** (ảnh/video/tệp), **Supabase Storage** (bản ghi âm `.mp4`), **LiveKit Cloud + Egress**, **Firebase FCM**, **Google Apps Script** (Email), **Google Gemini API** |
+
+---
+
+## Yêu cầu môi trường (chạy cục bộ)
 
 | Phần mềm | Phiên bản tối thiểu |
 |---|---|
-| [.NET SDK](https://dotnet.microsoft.com/) | 10.0 |
+| [.NET SDK](https://dotnet.microsoft.com/) | 10.0 (`global.json` pin `10.0.400`) |
 | [Node.js](https://nodejs.org/) | 20 LTS |
 | [Flutter SDK](https://flutter.dev/) | stable |
 | [Docker Desktop](https://www.docker.com/products/docker-desktop/) | 4.x |
@@ -18,130 +80,81 @@ Mạng xã hội thu nhỏ hỗ trợ nhắn tin thời gian thực và gọi th
 
 ---
 
-## Khởi động từ đầu (First-time setup)
+## Hướng dẫn cài đặt & chạy cục bộ (Local Development)
 
-### 1. Clone repo
+### 1. Clone repo & bật hook chặn bí mật
 
 ```bash
 git clone <repo-url>
 cd comink
+
+# Bật pre-commit hook chặn commit .env, khóa API, private key
+git config core.hooksPath .githooks
+chmod +x .githooks/pre-commit     # macOS/Linux
 ```
 
 ### 2. Cấu hình biến môi trường
 
 ```bash
-# Sao chép file mẫu
 cp .env.example .env
-# Sửa các giá trị placeholder trong .env theo môi trường của bạn
+# Điền các giá trị thật trong .env (KHÔNG commit file .env)
 ```
 
-File `.env` phục vụ hai cơ chế:
+- **Docker Compose** đọc `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `REDIS_PASSWORD`.
+- **Backend** nạp `.env` tự động khi khởi động (qua `DotNetEnv`), quy ước `__` tương ứng `:` (ví dụ `ConnectionStrings__Postgres`).
+- **Thứ tự ưu tiên (cao → thấp):** biến môi trường OS → `dotnet user-secrets` → `.env` → `appsettings.Development.json`.
 
-- **Docker Compose** đọc biến hạ tầng (`POSTGRES_USER`, `POSTGRES_PASSWORD`, `REDIS_PASSWORD`…) để khởi động container.
-- **Backend** nạp `.env` khi khởi động (thư viện `DotNetEnv`, gọi trong `Program.cs`) và đọc các khoá theo quy ước .NET: `ConnectionStrings__Postgres` tương ứng `ConnectionStrings:Postgres`.
-
-Thứ tự ưu tiên (cao hơn thắng):
-**biến môi trường hệ điều hành → user-secrets → file `.env` → `appsettings.Development.json`**
-
-> Vì `appsettings.Development.json` thắng `.env`, không đặt bí mật trong file đó. Bí mật thuộc về `.env` (đã bị `.gitignore`) hoặc `dotnet user-secrets`.
-
-Bí mật khi phát triển nên đặt bằng `dotnet user-secrets` (không bao giờ vào Git):
+Khuyến nghị đặt bí mật dev bằng `user-secrets`:
 
 ```bash
 cd backend/src/Comink.Api
-dotnet user-secrets set "AdminSeed:Password" "<mật-khẩu-admin>"
 dotnet user-secrets set "Jwt:Secret" "<chuỗi-ngẫu-nhiên-ít-nhất-32-ký-tự>"
+dotnet user-secrets set "AdminSeed:Password" "<mật-khẩu-admin-mạnh>"
 ```
 
-LiveKit yêu cầu API secret **dài tối thiểu 32 ký tự**; giá trị dev phải khớp ở ba nơi: `infra/livekit.yaml`, `.env` và `appsettings.Development.json`.
-
-### 2b. Cài hook chặn bí mật (làm một lần)
-
-Repository có hook `pre-commit` chặn commit chứa khoá API, mật khẩu, private key. Bật bằng:
-
-```bash
-git config core.hooksPath .githooks
-chmod +x .githooks/pre-commit     # macOS/Linux
-```
-
-Hook chặn cả các file như `.env`, `serviceAccount*.json`, `*.pem`. Bỏ qua khi thật cần: `git commit --no-verify`.
-
-### 3. Khởi động hạ tầng (PostgreSQL, Redis, Mailpit, LiveKit)
+### 3. Khởi động hạ tầng Docker
 
 ```bash
 docker compose -f infra/docker-compose.yml up -d
-```
-
-Kiểm tra tất cả service đang chạy:
-
-```bash
 docker compose -f infra/docker-compose.yml ps
 ```
 
-| Service | URL |
+| Service | Địa chỉ cục bộ |
 |---|---|
-| PostgreSQL | `localhost:5432` |
+| PostgreSQL 17 | `localhost:5432` |
 | Redis | `localhost:6379` |
-| Mailpit (UI) | http://localhost:8025 |
+| Mailpit (UI xem email dev) | http://localhost:8025 |
 | LiveKit | `localhost:7880` |
 
-### 4. Chạy migration và seed database
+### 4. Áp dụng Migration & (tùy chọn) Seed dữ liệu mẫu
 
 ```bash
-cd backend/src/Comink.Api
-dotnet ef database update --project ../Comink.Infrastructure
+cd backend
+dotnet ef database update --project src/Comink.Infrastructure --startup-project src/Comink.Api
 ```
 
-> Khi chạy backend ở `Development`, ứng dụng cũng tự áp migration còn thiếu và seed role/tài khoản admin.
+> Ở môi trường `Development`, backend tự áp migration còn thiếu và seed role `User`/`Admin`.
 
-### 4b. (Tuỳ chọn) Bật dữ liệu mẫu cho demo — Mốc A
-
-Seeder **chỉ chạy ở `Development`**, mặc định tắt và **idempotent** (đã có tài khoản demo thì bỏ qua).
-Nó tạo sẵn mạng xã hội mẫu để demo nhanh: bạn bè, theo dõi, bài viết (có `Public`/`Friends`/`OnlyMe`,
-bài chia sẻ), bình luận/thích, 2 chat 1–1 + 1 nhóm 3 người và tin nhắn.
-
-Bật bằng **một trong hai cách** (mật khẩu do bạn tự đặt, tối thiểu 8 ký tự có hoa/thường/số/ký tự đặc biệt):
+Để bật dữ liệu mẫu (`an.demo`, `binh.demo`, `chi.demo` — chỉ chạy ở `Development`, idempotent):
 
 ```bash
-# Cách 1: user-secrets (khuyến nghị, không vào Git)
 cd backend/src/Comink.Api
 dotnet user-secrets set "DemoSeed:Enabled" "true"
-dotnet user-secrets set "DemoSeed:Password" "<mật-khẩu-demo>"
+dotnet user-secrets set "DemoSeed:Password" "<mật-khẩu-demo-mạnh>"
 ```
 
-```dotenv
-# Cách 2: thêm vào .env ở thư mục gốc (KHÔNG commit .env)
-DemoSeed__Enabled=true
-DemoSeed__Password=<mật-khẩu-demo>
-```
-
-Khởi động lại backend; log sẽ có dòng `Đã tạo dữ liệu demo…`. Nếu thiếu `DemoSeed:Password`, seeder chỉ
-ghi warning và bỏ qua (không làm hỏng ứng dụng).
-
-| Tài khoản | Email | Ghi chú |
-|---|---|---|
-| `an.demo` | `an.demo@comink.local` | 2 bạn bè, 2 người theo dõi, 2 bài viết (1 `OnlyMe`) |
-| `binh.demo` | `binh.demo@comink.local` | bạn của An; có 1 lời mời kết bạn đang chờ tới Chi |
-| `chi.demo` | `chi.demo@comink.local` | bạn của An; đã chia sẻ bài của An |
-| `admin` | `admin@comink.local` | role `Admin`, mật khẩu lấy từ `AdminSeed` (user-secrets) |
-
-Kịch bản demo gợi ý: đăng nhập `an.demo` → xem bảng tin/bài của bạn bè → bình luận/thích → mở chat 1–1
-và nhóm → gọi thoại/video → đăng nhập `admin` → khóa/mở khóa một tài khoản demo.
-
-### 5. Chạy backend
+### 5. Chạy Backend API
 
 ```bash
-cd backend/src/Comink.Api
-dotnet run
-# OpenAPI: http://localhost:5117/openapi/v1.json
+cd backend
+dotnet run --project src/Comink.Api
 # Health check: http://localhost:5117/health
+# OpenAPI spec: http://localhost:5117/openapi/v1.json
 ```
 
-> Hợp đồng OpenAPI đã có **Bearer JWT**; bản chụp dùng cho app Flutter nằm ở
-> [`docs/openapi/comink.v1.json`](docs/openapi/comink.v1.json) — xem cách tái sinh trong
-> [`docs/openapi/README.md`](docs/openapi/README.md).
+Bản chụp OpenAPI dùng cho client: [`docs/openapi/comink.v1.json`](docs/openapi/comink.v1.json) (xem [`docs/openapi/README.md`](docs/openapi/README.md)).
 
-### 6. Chạy web
+### 6. Chạy Web (React + Vite)
 
 ```bash
 cd web
@@ -150,178 +163,87 @@ npm run dev
 # http://localhost:5173
 ```
 
-### 6c. Gọi thoại/video (Giai đoạn 4 — LiveKit + TURN)
-
-LiveKit đã nằm trong `infra/docker-compose.yml` (`comink_livekit`), dùng chung `api_key`/`api_secret` với backend (`appsettings.Development.json` mục `LiveKit` và `.env`).
-
-| Hạng mục | Giá trị dev |
-|---|---|
-| API/WebSocket | `http://localhost:7880` (WebRTC) |
-| RTC | TCP `7881`, UDP `7882` |
-| TURN/UDP | `3478` + dải relay `30500–30510` (khai báo trong `infra/livekit.yaml`) |
-| TURN domain | **IP LAN của máy bạn** — sửa `turn.domain` trong `infra/livekit.yaml` rồi `docker restart comink_livekit` |
-
-Lưu ý khi test gọi giữa hai máy:
-
-- **Camera/micro chỉ chạy trên secure context**: `http://localhost` được coi là an toàn, còn `http://192.168.x.x:5173` **thì không** (trình duyệt chặn `getUserMedia`). Muốn test từ máy khác phải bật HTTPS cho Vite, hoặc mở Chrome với `--unsafely-treat-insecure-origin-as-secure=http://192.168.1.29:5173`.
-- Mở firewall cho UDP `7882`, `3478` và dải `30500–30510` nếu Windows hỏi.
-- TURN chỉ chạy UDP (LiveKit bắt buộc TLS cert nếu bật `tls_port`). Muốn TURN/TLS: cấu hình `cert_file`/`key_file` và mở cổng 5349.
-- Webhook LiveKit trỏ về `http://host.docker.internal:5117/api/webhooks/livekit`; LiveKit gửi JWT **trần** trong header `Authorization` (không kèm `Bearer `) — backend đã xử lý cả hai dạng.
-
-### 6d. Test gọi giữa **hai máy**
-
-| Cách | Khi nào dùng | Việc phải làm |
-|---|---|---|
-| **LAN** | Hai máy cùng Wi-Fi nhà (không bật AP isolation) | chạy `infra/set-lan-ip.ps1` → mở `http://<ip-lan>:5173` |
-| **Tailscale** | Wi-Fi trường/công cộng (thường bật AP isolation → hai máy không thấy nhau) | cài Tailscale trên **cả hai** máy, đăng nhập cùng tài khoản → máy A chạy `infra/set-lan-ip.ps1 -Tailscale` → máy B mở `http://<ip-tailscale-A>:5173` |
-
-**Mở firewall** (PowerShell **Admin**, chạy một lần):
-
-```powershell
-New-NetFirewallRule -DisplayName "Comink Vite" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5173 -Profile Any
-New-NetFirewallRule -DisplayName "Comink LiveKit TCP" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 7880,7881 -Profile Any
-New-NetFirewallRule -DisplayName "Comink LiveKit UDP" -Direction Inbound -Action Allow -Protocol UDP -LocalPort 7882,3478,30500-30510 -Profile Any
-```
-
-**Cờ Chrome cho camera** trên máy mở bằng IP (không phải `localhost`):
-
-```powershell
-& "C:\Program Files\Google\Chrome\Application\chrome.exe" `
-  --unsafely-treat-insecure-origin-as-secure=http://<ip-may-A>:5173
-```
-
-> **Microsoft Edge** (cũng là Chromium) dùng cùng cơ chế, chỉ đổi đường dẫn — nhớ tắt hết tiến trình
-> `msedge` trước, nếu không cờ bị bỏ qua:
->
-> ```powershell
-> Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
-> & "C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" `
->   --unsafely-treat-insecure-origin-as-secure=http://<ip-may-A>:5173
-> ```
->
-> Một số bản Edge bỏ qua cờ này ⇒ cách **chắc chắn nhất và không phụ thuộc trình duyệt** là
-> port forward bên dưới rồi mở bằng `http://localhost` (localhost luôn là secure context).
-
-Kiểm tra nhanh từ máy B trước khi gọi: `Test-NetConnection <ip-may-A> -Port 5173` phải `TcpTestSucceeded: True`, và `http://<ip-may-A>:5173/health` phải trả JSON `healthy`.
-
-> Đổi mạng (hoặc bật/tắt Tailscale) thì **chạy lại** `set-lan-ip.ps1` để LiveKit quảng bá đúng IP; không cần khởi động lại backend.
-
-**Cách khác — không cần cờ Chrome** (vì `http://localhost` vẫn là secure context): trên **máy B** chuyển tiếp cổng về máy A (PowerShell **Admin**), rồi mở `http://localhost:5173`:
-
-```powershell
-netsh interface portproxy add v4tov4 listenport=5173 listenaddress=127.0.0.1 connectport=5173 connectaddress=<ip-may-A>
-netsh interface portproxy add v4tov4 listenport=7880 listenaddress=127.0.0.1 connectport=7880 connectaddress=<ip-may-A>
-netsh interface portproxy show all     # xem lại
-netsh interface portproxy reset        # xoá hết khi test xong
-```
-
-> Phải chuyển tiếp **cả 7880**: backend trả URL LiveKit `ws://localhost:7880`, trình duyệt ở máy B sẽ nối vào `localhost` **của chính nó**, nên cần cổng đó trỏ sang máy A.
-
-**Triệu chứng khi thiếu secure context:** LiveKit báo `Cannot read properties of undefined (reading 'getUserMedia')` — vì `navigator.mediaDevices` chỉ tồn tại trên HTTPS hoặc `localhost`. Kiểm tra trong Console: `isSecureContext` phải `true` và `navigator.mediaDevices` phải khác `undefined`.
-
-**⚠️ Lỗi `could not establish pc connection` (không có media):** LiveKit chỉ quảng bá **một** IP (`rtc.node_ip`) trong `infra/livekit.yaml`. Nếu máy khách vào web bằng đường **LAN** nhưng LiveKit lại quảng bá IP **Tailscale** (hoặc ngược lại) thì tín hiệu vẫn OK mà **media không có đường đi** → đúng lỗi này.
-
-- Mọi máy phải dùng **cùng một đường**: hoặc tất cả qua LAN (chạy `infra/set-lan-ip.ps1`), hoặc tất cả qua Tailscale (`-Tailscale`, **Tailscale phải đang online trên mọi máy** — kiểm tra `tailscale status`, máy nào `offline` là hỏng đường).
-- **Đổi Wi-Fi là IP đổi** (đã gặp: `192.168.1.29` → `10.12.25.24` → `192.168.1.42`) → phải chạy lại script, và **cập nhật lại port forward** trên máy B nếu có dùng.
-- Kiểm tra nhanh từ máy khách: mở `http://<ip-livekit>:7880` phải trả `200`; nếu dùng Tailscale thì `tailscale ping <ip-máy-chủ>` phải `pong`.
-- Ứng dụng giờ hiện thông báo `CALL_MEDIA_FAILED` (kèm chi tiết kỹ thuật) thay cho “Máy chủ gặp lỗi” khi gặp trường hợp này.
-
-### 6b. Ảnh trong bài viết (Giai đoạn 2)
-
-Ảnh được tải lên **trực tiếp** bằng chữ ký do backend cấp (`docs/02_tech_stack_decisions.md` mục 3.4). Chọn một trong hai cách:
-
-| Cách | Cấu hình | Kết quả |
-|---|---|---|
-| **Cloudinary** (production) | Điền `MediaStorage__CloudName`, `MediaStorage__ApiKey`, `MediaStorage__ApiSecret` trong `.env` | Client tải thẳng lên Cloudinary; backend chỉ cấp chữ ký |
-| **Đĩa cục bộ** (dev, mặc định khi để trống 3 khoá) | Không cần làm gì | Backend lưu tệp vào `infra/uploads/<context>/` và phục vụ tại `/uploads/...` |
-
-- Proxy của Vite đã chuyển tiếp `/uploads` về backend — thiếu mục này thì ảnh trong bài viết sẽ bị vỡ.
-- Giới hạn: `image/jpeg`, `image/png`, `image/webp`, ≤ 5 MB/ảnh, ≤ 10 ảnh/bài (kiểm tra ở cả client và server).
-- Thư mục `infra/uploads` là dữ liệu dev — không commit (xem `.gitignore`).
-
-### 7. Chạy app Flutter (GĐ 6 — đang phát triển)
+### 7. Chạy Mobile (Flutter)
 
 ```bash
 cd mobile
 flutter pub get
 
-# Cấu hình một lần: chép file mẫu rồi điền API_BASE_URL + 4 giá trị Firebase
-# (Windows: Copy-Item config\dev.example.json config\dev.json)
-# config/dev.json đã bị git-ignore.
+# Tạo file cấu hình cục bộ (đã git-ignore)
+Copy-Item config\dev.example.json config\dev.json
+# Điền API_BASE_URL và 4 khóa công khai Firebase trong config/dev.json
 
-# Thiết bị thật qua cáp USB — khuyến nghị (script tự chạy adb reverse + kiểm tra /health)
+# Thiết bị Android cắm cáp USB (tự chạy adb reverse + kiểm tra /health)
 .\scripts\run-dev.ps1
 
-# Hoặc LAN: sửa "API_BASE_URL" trong config/dev.json thành http://<ip-lan>:5117
-# rồi chạy cùng script; backend đã lắng nghe 0.0.0.0:5117 (launchSettings profile http).
-
-# Emulator: đặt API_BASE_URL=http://10.0.2.2:5117 rồi
+# Hoặc chạy Emulator (đặt API_BASE_URL = http://10.0.2.2:5117 trong config/dev.json)
 flutter run -d emulator-5554 --dart-define-from-file=config/dev.json
-
-# Kiểm tra nhanh trên Chrome (không cần thiết bị)
-flutter run -d web-server --web-port 5173 --dart-define=API_BASE_URL=http://localhost:5117
 ```
 
-> Không cần đổi cổng backend (luôn **5117**) và không cần gõ lại 5 `--dart-define` mỗi lần.
-> Chi tiết USB vs LAN, chẩn đoán "Không kết nối được tới máy chủ": `mobile/README.md` mục 3.1.
+Chi tiết chạy qua LAN/USB, bật FCM và khắc phục lỗi kết nối Android: xem [`mobile/README.md`](mobile/README.md).
 
-Tài khoản demo: `an.demo` / `binh.demo` / `chi.demo` (mật khẩu do bạn đặt ở `DemoSeed:Password`).
-
-Hiện đã có: đăng nhập/đăng ký + secure storage + tự refresh token, hồ sơ (xem/sửa/đổi ngôn ngữ),
-bảng tin (văn bản/ảnh, thích, bình luận + trả lời, chia sẻ, tải thêm theo cursor), bạn bè/tìm kiếm/kết bạn/theo dõi,
-hồ sơ công khai, chat 1–1 + nhóm (lịch sử có tải tin cũ hơn, gửi văn bản/ảnh, SignalR real-time, poll bù tin, tạo nhóm),
-gọi audio/video 1–1 và nhóm bằng LiveKit (quyền mic/camera, tắt/bật, kết thúc, thời lượng),
-đăng ký thiết bị + push FCM (tin nhắn/lời mời/cuộc gọi; bỏ qua an toàn nếu chưa cấu hình Firebase;
-hiện thêm thông báo khay khi app đang mở bằng `flutter_local_notifications`),
-hộp thư thông báo trong app (badge, đánh dấu đã đọc), i18n vi/en.
-Còn lại: kiểm chứng push **lời mời kết bạn / cuộc gọi đến** và khi **app tắt hẳn**, gọi nhóm/video
-trên máy thật, gửi ảnh từ UI, phân trang với dữ liệu lớn. (Đã chạy thật trên Samsung A50 Android 11:
-đăng nhập, chat, gọi 1–1 và nhận push tin nhắn — xem `docs/tasks/phase6_mobile_cb.md` mục 5.4.)
-
-Khi định gọi trên **máy thật/emulator**, đặt thêm biến môi trường cho backend trước khi chạy
-(vì `localhost` trên điện thoại trỏ về chính điện thoại):
-
-```bash
-# PowerShell (emulator Android)
-$env:LiveKit__PublicUrl="ws://10.0.2.2:7880"
-# Máy thật cùng LAN
-$env:LiveKit__PublicUrl="ws://192.168.1.43:7880"
-```
-
-Sau đó chạy app với `API_BASE_URL` tương ứng. Xem `docs/tasks/phase6_mobile_cb.md`.
-
-**Push FCM (tuỳ chọn, GĐ 6):** cần service account Firebase cho backend (không commit) và 4 giá
-trị công khai cho app. Hướng dẫn từng bước — tạo project, bật Cloud Messaging API, kiểm tra log
-`Push FCM: BẬT`, chạy app, kiểm chứng với 2 tài khoản: `mobile/README.md` mục 3.2.
-
-```bash
-# Backend: đặt file service account trong backend/secrets/ (đã git-ignore) rồi khai báo trong .env
-Firebase__ServiceAccountPath=D:\DACN\Comink\backend\secrets\fcm-service-account.json
-
-# App: 4 giá trị công khai lấy từ Firebase Console (Project settings → General)
-# điền vào mobile/config/dev.json (xem mobile/config/dev.example.json) rồi chạy scripts/run-dev.ps1
-```
-
-Nếu thiếu cấu hình, app vẫn chạy bình thường; backend bỏ qua push và ghi log.
-
-> Trên máy này Flutter SDK ở `C:\src\flutter` và đã có trong PATH; Android Studio 2026.2.2 +
-> Android SDK (Platform 37.0) đã cài, `flutter build apk --debug` chạy được. GĐ 6 còn thiếu
-> **điện thoại thật** và credentials FCM; xem `docs/06_known_issues.md` (KI-06, KI-07)
-> và `docs/tasks/phase6_mobile_cb.md`.
+> **Lưu ý khi test gọi thoại/video giữa 2 máy cục bộ:** Chạy [`infra/set-lan-ip.ps1`](infra/set-lan-ip.ps1) (hoặc thêm `-Tailscale` khi dùng Wi-Fi trường/công cộng có AP isolation) để LiveKit quảng bá đúng `rtc.node_ip` và đặt `LiveKit__PublicUrl` tương ứng. Trình duyệt yêu cầu secure context (`https://` hoặc `http://localhost`) để cấp quyền camera/micro.
 
 ---
 
-## Cấu trúc dự án
+## Triển khai Production & Build APK Release
 
+Hướng dẫn chi tiết đầy đủ từng biến môi trường và webhook nằm tại [`docs/07_deployment_guide.md`](docs/07_deployment_guide.md).
+
+### Kiến trúc Production
+- **PostgreSQL 17:** Neon
+- **Backend (.NET 10) + Redis:** Railway (build từ `backend/Dockerfile`, Healthcheck `/health`)
+- **Web (React + Vite):** Vercel (`VITE_API_BASE_URL` trỏ về domain Railway, redeploy sau khi đổi biến)
+- **Dịch vụ đi kèm:** Cloudinary (media), LiveKit Cloud + Egress (call & recording), Supabase Storage (lưu file `.mp4` ghi âm), Firebase FCM (`Firebase__ServiceAccountJson` trên Railway), Google Apps Script (gửi email HTTPS), Google Gemini API (`Ai__ApiKey` trên Railway).
+
+### Chạy Migration lên Neon
+```powershell
+cd backend
+$env:ConnectionStrings__Postgres="postgresql://<USER>:<PASSWORD>@<DIRECT_HOST>/<DB>?sslmode=require"
+dotnet ef database update --configuration Release --project src/Comink.Infrastructure --startup-project src/Comink.Api
 ```
+
+*(Khuyến nghị dùng Direct connection — không có `-pooler` — khi chạy EF Core migration. Ở `Production`, backend không tự chạy migration khi khởi động.)*
+
+### Build Android APK Release (đầy đủ API Production + Firebase FCM)
+
+Đảm bảo `mobile/config/dev.json` đã điền đủ 4 giá trị thật của Android app `com.comink.comink_mobile` từ Firebase Console (`FIREBASE_PROJECT_ID`, `FIREBASE_APP_ID`, `FIREBASE_API_KEY`, `FIREBASE_MESSAGING_SENDER_ID`), sau đó chạy:
+
+```powershell
+cd mobile
+flutter build apk --release --dart-define-from-file=config/dev.json --dart-define=API_BASE_URL=https://<backend-domain>.up.railway.app
+```
+
+File đầu ra: `mobile/build/app/outputs/flutter-apk/app-release.apk`.
+
+> **Quan trọng cho thông báo đẩy khi app đã tắt hẳn:**
+> - Trên **Railway** phải có biến `Firebase__ServiceAccountJson` (chuỗi JSON 1 dòng của Firebase Service Account — **không** dùng `Firebase__ServiceAccountPath`). Kiểm tra **Deploy Logs** thấy dòng `Push FCM: BẬT (service account JSON lấy từ cấu hình)`.
+> - **Lúc build APK bắt buộc** kèm `--dart-define-from-file=config/dev.json` để app khởi tạo Firebase, xin quyền thông báo Android và gửi FCM token về backend.
+
+---
+
+## Cấu trúc thư mục
+
+```text
 comink/
-├── docs/                   # Tài liệu dự án (nguồn chân lý)
-│   ├── 01_COMINK_SPEC.md
+├── AGENTS.md                 # Quy tắc làm việc cho AI coding agent
+├── README.md
+├── .env.example              # Biến môi trường mẫu (không chứa bí mật)
+├── .githooks/                # Git pre-commit hook chặn bí mật
+├── .github/workflows/        # CI/CD (GitHub Actions)
+├── docs/                     # Tài liệu dự án (nguồn chân lý)
+│   ├── 01_COMINK_SPEC.md     # Đặc tả sản phẩm (CB / NC)
 │   ├── 02_tech_stack_decisions.md
-│   ├── 03_database_design.md
-│   └── 04_roadmap.md
-├── backend/                # ASP.NET Core — Clean Architecture
+│   ├── 03_database_design.md # Thiết kế CSDL PostgreSQL & ERD
+│   ├── 04_roadmap.md         # Lộ trình phát triển & checklist
+│   ├── 05_api_contract.md    # Hợp đồng REST API & SignalR
+│   ├── 06_known_issues.md    # Các lỗi đã biết
+│   ├── 07_deployment_guide.md# Hướng dẫn deploy Neon + Railway + Vercel
+│   ├── openapi/              # Bản chụp OpenAPI v1
+│   └── tasks/                # Phân rã công việc theo từng giai đoạn
+├── backend/                  # ASP.NET Core .NET 10 (Clean Architecture)
 │   ├── Comink.slnx
+│   ├── Dockerfile
 │   ├── src/
 │   │   ├── Comink.Domain/
 │   │   ├── Comink.Application/
@@ -331,43 +253,36 @@ comink/
 │       ├── Comink.Domain.Tests/
 │       ├── Comink.Application.Tests/
 │       └── Comink.Api.IntegrationTests/
-├── web/                    # React + TypeScript + Vite
-├── mobile/                 # Flutter
-├── infra/                  # Docker Compose + cấu hình dịch vụ
-├── .github/workflows/      # CI/CD (GitHub Actions)
-├── .env.example            # Biến môi trường mẫu
-└── README.md
+├── web/                      # React 19 + TypeScript + Vite 8
+├── mobile/                   # Flutter Android (Riverpod + dio + go_router)
+└── infra/                    # docker-compose, livekit.yaml, set-lan-ip.ps1
 ```
 
 ---
 
 ## Lệnh thường dùng
 
-| Lệnh | Mục đích |
-|---|---|
-| `docker compose -f infra/docker-compose.yml up -d` | Khởi động hạ tầng |
-| `docker compose -f infra/docker-compose.yml down` | Dừng hạ tầng |
-| `dotnet build` (trong `backend/`) | Build backend |
-| `dotnet test` (trong `backend/`) | Chạy test backend |
-| `dotnet format` (trong `backend/`) | Format code |
-| `dotnet ef migrations add <Tên>` | Tạo migration mới |
-| `dotnet ef database update` | Áp dụng migration |
-| `npm run dev` (trong `web/`) | Chạy web dev server |
-| `npm run build` (trong `web/`) | Build web production |
-| `npm run lint` (trong `web/`) | Lint web |
-| `flutter analyze` (trong `mobile/`) | Analyze Flutter |
-| `flutter test` (trong `mobile/`) | Test Flutter |
+| Công việc | Lệnh | Thư mục |
+|---|---|---|
+| Bật / tắt hạ tầng dev | `docker compose -f infra/docker-compose.yml up -d` / `down` | gốc repo |
+| Build backend | `dotnet build` | `backend/` |
+| Chạy test backend | `dotnet test` | `backend/` |
+| Format code backend | `dotnet format` | `backend/` |
+| Chạy backend API | `dotnet run --project src/Comink.Api` | `backend/` |
+| Tạo migration mới | `dotnet ef migrations add <Name> --project src/Comink.Infrastructure --startup-project src/Comink.Api --output-dir Persistence/Migrations` | `backend/` |
+| Áp migration | `dotnet ef database update --project src/Comink.Infrastructure --startup-project src/Comink.Api` | `backend/` |
+| Cài gói / chạy dev Web | `npm install` / `npm run dev` | `web/` |
+| Lint / build Web | `npm run lint` / `npm run build` | `web/` |
+| Analyze / test Mobile | `flutter analyze` / `flutter test` | `mobile/` |
+| Build APK Release + FCM | `flutter build apk --release --dart-define-from-file=config/dev.json --dart-define=API_BASE_URL=https://<backend-domain>.up.railway.app` | `mobile/` |
 
 ---
 
-## Quy tắc làm việc
+## Quy tắc đóng góp & Tài liệu liên quan
 
-- **Nhánh:** `main` luôn chạy được; làm việc trên `feature/<tên-tính-năng>`
-- **Commit:** Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`, v.v.)
-- **Migration:** chỉ một người tạo migration tại một thời điểm; `git pull` trước khi tạo
-- **PR:** phải được review chéo trước khi merge vào `main`
-- **Bí mật:** không bao giờ commit `.env` hoặc khóa API; chỉ commit `.env.example`
+- **Nhánh:** `main` luôn chạy được; phát triển trên `feature/<tên-tính-năng>`.
+- **Commit:** Conventional Commits bằng tiếng Anh (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`).
+- **Migration:** chỉ một người tạo migration tại một thời điểm; `git pull` trước khi tạo mới.
+- **Bảo mật:** không bao giờ commit `.env`, `mobile/config/dev.json`, file service account JSON hoặc khóa bí mật.
 
-Xem thêm: [`AGENTS.md`](./AGENTS.md), [`docs/`](./docs/), danh sách lỗi hiện tại
-[`docs/06_known_issues.md`](docs/06_known_issues.md), và phân rã Mốc A
-[`docs/tasks/milestone_a_web_cb.md`](docs/tasks/milestone_a_web_cb.md).
+Xem thêm: [`AGENTS.md`](AGENTS.md) · [`docs/01_COMINK_SPEC.md`](docs/01_COMINK_SPEC.md) · [`docs/03_database_design.md`](docs/03_database_design.md) · [`docs/04_roadmap.md`](docs/04_roadmap.md) · [`docs/05_api_contract.md`](docs/05_api_contract.md) · [`docs/06_known_issues.md`](docs/06_known_issues.md) · [`docs/07_deployment_guide.md`](docs/07_deployment_guide.md).
